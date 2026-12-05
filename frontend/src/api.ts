@@ -77,6 +77,7 @@ export type NotificationLog = {
 };
 export type AppSettings = {
   email_configured: boolean;
+  email_provider: string;
   alert_email_to: string | null;
   poll_seconds: number;
   poll_min_seconds: number;

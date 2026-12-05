@@ -120,11 +120,11 @@ def test_blocked_source_backs_off_and_emails_once(client, fake, sender):
 
 def test_email_not_configured_is_logged_as_skipped(fake):
     from app.notify import email as email_mod
-    email_mod.set_sender(None)  # real Resend sender with no key
+    email_mod.set_sender(None)  # real Brevo sender with no key
     with TestClient(app) as c:
         c.post("/api/auth/register", json=USER)
         log = c.post("/api/notifications/test").json()
-    assert log["status"] == "skipped" and "RESEND_API_KEY" in log["error"]
+    assert log["status"] == "skipped" and "BREVO_API_KEY" in log["error"]
     with Session(db.engine) as s:
         assert s.exec(select(ShowEvent)).all() == []
 

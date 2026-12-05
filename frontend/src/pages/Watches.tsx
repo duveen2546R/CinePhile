@@ -154,7 +154,9 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
   function AddWatch({ sources, onCreated }, movieRef) {
     const [source, setSource] = useState(sources[0]?.name ?? "bookmyshow");
     const [cities, setCities] = useState<City[]>([]);
+    const [citiesSource, setCitiesSource] = useState("");
     const [city, setCity] = useState("");
+    const readyCity = citiesSource === source ? city : "";
     const [movie, setMovie] = useState<{ id: string; name: string } | null>(null);
     const [formats, setFormats] = useState<string[]>([]);
     const [customFormat, setCustomFormat] = useState("");
@@ -173,18 +175,25 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
     }, [sources, source]);
 
     useEffect(() => {
+      let live = true;
       setCities([]);
+      setCitiesSource("");
+      setCity("");
+      setMovie(null);
       api
         .cities(source)
         .then((c) => {
+          if (!live) return;
           setCities(c);
+          setCitiesSource(source);
           setCity((cur) => (c.find((x) => x.code === cur) ? cur : (c[0]?.code ?? "")));
         })
-        .catch(() => setCities([]));
+        .catch(() => live && setCities([]));
+      return () => { live = false; };
     }, [source]);
 
     useEffect(() => {
-      if (!city) return;
+      if (!readyCity) return;
       setMovie(null);
       setVenueIds([]);
       setVenues([]);
@@ -192,14 +201,14 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
       setVenuesLoading(true);
       let live = true;
       api
-        .venues(source, city)
+        .venues(source, readyCity)
         .then((v) => live && setVenues(v))
         .catch((e: Error) => live && setVenuesError(e.message))
         .finally(() => live && setVenuesLoading(false));
       return () => {
         live = false;
       };
-    }, [source, city]);
+    }, [source, readyCity]);
 
 
     const cityName = useMemo(() => cities.find((c) => c.code === city)?.name, [cities, city]);
@@ -208,11 +217,11 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
     async function submit(e: FormEvent) {
       e.preventDefault();
       setError(null);
-      if (!city) return setError("Choose a city.");
+      if (!readyCity) return setError("Choose a city.");
       if (!movie) return setError("Pick a movie from the list, or paste its link from the ticketing site.");
       const body: NewWatch = {
         source,
-        city_code: city,
+        city_code: readyCity,
         city_name: cityName,
         movie_query: movie.name,
         movie_id: movie.id,
@@ -268,11 +277,12 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
         {source === "bookmyshow" && (
           <p className="hint source-note">
             BookMyShow checks available dates and language versions. Choose a movie and optionally narrow your
-            alerts to a theatre, format, language, or date.
+            alerts to a theatre, format, language, or date. If this server is blocked by BookMyShow, alerts
+            cannot run until its connection is restored.
           </p>
         )}
 
-        <MoviePicker source={source} city={city} value={movie} onPick={setMovie} inputRef={movieRef} />
+        <MoviePicker source={source} city={readyCity} value={movie} onPick={setMovie} inputRef={movieRef} />
 
         <fieldset>
           <legend>Formats</legend>

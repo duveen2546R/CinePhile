@@ -9,7 +9,9 @@ export function Theatres({ sources }: { sources: Source[] }) {
   const browsable = sources.filter((s) => s.name !== "fake");
   const [source, setSource] = useState(browsable[0]?.name ?? "district");
   const [cities, setCities] = useState<City[]>([]);
+  const [citiesSource, setCitiesSource] = useState("");
   const [city, setCity] = useState(() => localStorage.getItem(LAST_CITY) ?? "");
+  const readyCity = citiesSource === source ? city : "";
   const [venues, setVenues] = useState<Venue[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -19,31 +21,37 @@ export function Theatres({ sources }: { sources: Source[] }) {
   }, [browsable, source]);
 
   useEffect(() => {
+    let live = true;
+    setCities([]);
+    setCitiesSource("");
     api
       .cities(source)
       .then((c) => {
+        if (!live) return;
         setCities(c);
+        setCitiesSource(source);
         setCity((cur) => (c.find((x) => x.code === cur) ? cur : (c[0]?.code ?? "")));
       })
-      .catch(() => setCities([]));
+      .catch(() => live && setCities([]));
+    return () => { live = false; };
   }, [source]);
 
   useEffect(() => {
-    if (!city) return;
-    localStorage.setItem(LAST_CITY, city);
+    if (!readyCity) return;
+    localStorage.setItem(LAST_CITY, readyCity);
     setVenues([]);
     setError(null);
     setLoading(true);
     let live = true;
     api
-      .venues(source, city)
+      .venues(source, readyCity)
       .then((v) => live && setVenues(v))
       .catch((e: Error) => live && setError(e.message))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;
     };
-  }, [source, city]);
+  }, [source, readyCity]);
 
   const cityName = cities.find((c) => c.code === city)?.name ?? city;
   const label = browsable.find((s) => s.name === source)?.label;

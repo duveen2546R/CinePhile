@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -25,11 +25,11 @@ class Settings(BaseSettings):
     def _default_db(cls, v):
         return v if v and str(v).strip() else f"sqlite:///{BACKEND_DIR / 'cinephile.db'}"
 
-    # Resend (https://resend.com): API key starting with re_
-    resend_api_key: str = ""
+    # Brevo: SMTP & API -> API keys (use an API key, not an SMTP key).
+    brevo_api_key: str = ""
     # Optional: also copy "a site is not responding" emails to this admin address
     alert_email_to: str = ""
-    alert_email_from: str = ""  # an address on a domain verified in Resend (or onboarding@resend.dev for testing)
+    alert_email_from: str = ""  # the exact sender address verified in Brevo
     alert_email_from_name: str = "Cinephile Alerts"
 
     # Polling
@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     source_min_interval_seconds: float = 4.0  # at most one request every N s per source
     max_backoff_seconds: int = 1800  # 30 min cap on exponential backoff
     failures_before_degraded: int = 3  # generic errors before the source is marked unhealthy
+
+    # Optional outbound proxy, used only for BookMyShow. Credentials stay server-side.
+    bookmyshow_proxy_url: SecretStr = SecretStr("")
 
     scheduler_enabled: bool = True
     enable_fake_source: bool = True  # a demo source for trying the app without hitting real sites

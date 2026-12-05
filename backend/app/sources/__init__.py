@@ -16,7 +16,8 @@ def _build() -> dict[str, SourceAdapter]:
     # Keep District as the default for existing users.
     adapters: dict[str, SourceAdapter] = {
         "district": DistrictAdapter(min_interval=settings.source_min_interval_seconds),
-        "bookmyshow": BookMyShowAdapter(min_interval=settings.source_min_interval_seconds),
+        "bookmyshow": BookMyShowAdapter(min_interval=settings.source_min_interval_seconds,
+                                       proxy_url=settings.bookmyshow_proxy_url.get_secret_value()),
     }
     if settings.enable_fake_source:
         adapters["fake"] = FakeAdapter()
