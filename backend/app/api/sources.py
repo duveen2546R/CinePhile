@@ -7,7 +7,7 @@ from ..config import settings
 from ..auth import current_user
 from ..db import get_session
 from ..models import Snapshot, SourceHealth, User, Watch
-from ..notify.email import email_configured, render_test
+from ..notify.email import email_configured, email_provider_label, render_test
 from ..notify.service import send_and_log
 from ..sources import adapters, get_adapter
 from ..sources.base import SourceError
@@ -113,6 +113,7 @@ def fake_release(movie_id: str = "FAKE-DUNE3", format: str = "IMAX 2D"):
 def get_settings(user: User = Depends(current_user)):
     return {
         "email_configured": email_configured(),
+        "email_provider": email_provider_label(),
         "alert_email_to": user.email,
         "poll_seconds": settings.poll_seconds,
         "poll_min_seconds": settings.poll_min_seconds,

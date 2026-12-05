@@ -57,7 +57,7 @@ export function Alerts({
           </p>
         ) : (
           <p className="lead warn">
-            Email isn't set up on this server yet, so alerts only show here. Add <code>BREVO_API_KEY</code> and{" "}
+            Email isn't set up on this server yet, so alerts only show here. Add <code>RESEND_API_KEY</code> and{" "}
             <code>ALERT_EMAIL_FROM</code> to <code>.env</code> and restart the backend.
           </p>
         )}

@@ -1,4 +1,4 @@
-"""Alert emails through the Brevo transactional API."""
+"""Alert emails, sent through Resend (https://resend.com/docs/api-reference/emails/send-email)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from ..config import settings
 from ..models import ShowEvent
 from ..timeutil import fmt_ist
 
-BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+RESEND_URL = "https://api.resend.com/emails"
 
 
 class EmailNotConfigured(Exception):
@@ -33,7 +33,9 @@ class EmailSender(Protocol):
     async def send(self, msg: EmailMessage) -> None: ...
 
 
-class BrevoEmailSender:
+class ResendEmailSender:
+    name = "Resend"
+
     def __init__(self, api_key: str, sender: str, sender_name: str,
                  client: httpx.AsyncClient | None = None, retries: int = 2):
         self.api_key = api_key
@@ -45,60 +47,61 @@ class BrevoEmailSender:
     def configured(self) -> bool:
         return bool(self.api_key and self.sender)
 
+    def _from(self) -> str:
+        name = self.sender_name.replace('"', "").strip()
+        return f"{name} <{self.sender}>" if name else self.sender
+
     async def send(self, msg: EmailMessage) -> None:
         if not self.configured():
-            raise EmailNotConfigured(
-                "Set BREVO_API_KEY and ALERT_EMAIL_FROM in .env to send email"
-            )
+            raise EmailNotConfigured("Set RESEND_API_KEY and ALERT_EMAIL_FROM to send email")
         if not msg.to:
             raise ValueError("email has no recipients")
-        payload = {
-            "sender": {"email": self.sender, "name": self.sender_name},
-            "to": [{"email": addr} for addr in msg.to],
-            "subject": msg.subject,
-            "htmlContent": msg.html,
-            "textContent": msg.text,
-        }
-        headers = {"api-key": self.api_key, "accept": "application/json",
-                   "content-type": "application/json"}
+        # one email per recipient, so people never see each other's address
+        for addr in msg.to:
+            await self._send_one(addr, msg)
+
+    async def _send_one(self, addr: str, msg: EmailMessage) -> None:
+        payload = {"from": self._from(), "to": [addr], "subject": msg.subject,
+                   "html": msg.html, "text": msg.text}
+        headers = {"Authorization": f"Bearer {self.api_key}", "content-type": "application/json"}
         last: Exception | None = None
         for attempt in range(self.retries + 1):
             try:
                 if self.client is not None:
-                    r = await self.client.post(BREVO_URL, json=payload, headers=headers)
+                    r = await self.client.post(RESEND_URL, json=payload, headers=headers)
                 else:
                     async with httpx.AsyncClient(timeout=15) as c:
-                        r = await c.post(BREVO_URL, json=payload, headers=headers)
+                        r = await c.post(RESEND_URL, json=payload, headers=headers)
                 if r.status_code < 300:
                     return
-                last = RuntimeError(_explain_brevo_error(r.status_code, r.text))
+                last = RuntimeError(_explain_resend_error(r.status_code, r.text))
                 if 400 <= r.status_code < 500 and r.status_code != 429:
-                    break  # bad key / unverified sender: retrying will not help
+                    break  # bad key / unverified domain: retrying will not help
             except httpx.HTTPError as e:
                 last = e
             await asyncio.sleep(1.5 * (attempt + 1))
-        raise last or RuntimeError("Brevo send failed")
+        raise last or RuntimeError("Resend send failed")
 
 
-def _explain_brevo_error(status: int, body: str) -> str:
-    """Turn Brevo's common refusals into something you can act on."""
+def _explain_resend_error(status: int, body: str) -> str:
+    """Turn Resend's common refusals into something you can act on."""
     low = body.lower()
-    if "unrecognised ip" in low or "unrecognized ip" in low:
-        return ("Brevo blocked this computer's IP address. In Brevo go to Security -> Authorized IPs "
-                "and authorize it (Brevo's own email about the blocked attempt has a one-click link), or "
-                "turn off IP blocking there, since home IPv6 addresses change. "
-                f"Brevo HTTP {status}.")
-    if "not authorized for resource" in low and "transactional" in low:
-        return ("Brevo says this API key isn't allowed to send transactional emails. In Brevo -> "
-                "SMTP & API -> API keys, give the key the 'Transactional emails' permission (or create a "
-                "new key with full access) and put it in BREVO_API_KEY. If transactional email isn't "
-                f"activated on the account yet, Brevo asks you to activate it there. Brevo HTTP {status}.")
-    if status == 401 or "key not found" in low:
-        return f"Brevo rejected the API key; check BREVO_API_KEY in .env. Brevo HTTP {status}."
-    if "sender" in low and ("not valid" in low or "not verified" in low or "invalid" in low):
-        return ("Brevo doesn't accept ALERT_EMAIL_FROM as a sender; verify it in Brevo -> Senders, "
-                f"Domains & Dedicated IPs. Brevo HTTP {status}.")
-    return f"Brevo HTTP {status}: {body[:300]}"
+    if "only send testing emails to your own email" in low:
+        return ("Resend only lets this account email its own address until you verify a domain. "
+                "In Resend go to Domains, add your domain, add the DNS records it shows, then set "
+                f"ALERT_EMAIL_FROM to an address on that domain. Resend HTTP {status}.")
+    if "domain is not verified" in low or ("domain" in low and "verify" in low):
+        return ("Resend doesn't accept ALERT_EMAIL_FROM: its domain isn't verified. Verify the domain in "
+                "Resend -> Domains, or use onboarding@resend.dev while testing (it can only email your "
+                f"own Resend account address). Resend HTTP {status}.")
+    if status == 401 or "api key is invalid" in low or "missing api key" in low:
+        return f"Resend rejected the API key; check RESEND_API_KEY (it starts with 're_'). Resend HTTP {status}."
+    if status == 403 and "restricted" in low:
+        return ("This Resend API key isn't allowed to send. Create a key with 'Sending access' in "
+                f"Resend -> API Keys. Resend HTTP {status}.")
+    if status == 429:
+        return f"Resend's rate or daily limit was reached (free plan: 100 a day). Resend HTTP {status}."
+    return f"Resend HTTP {status}: {body[:300]}"
 
 
 @dataclass
@@ -117,9 +120,8 @@ _sender: EmailSender | None = None
 def get_sender() -> EmailSender:
     global _sender
     if _sender is None:
-        _sender = BrevoEmailSender(
-            settings.brevo_api_key, settings.alert_email_from, settings.alert_email_from_name,
-        )
+        _sender = ResendEmailSender(settings.resend_api_key.strip(), settings.alert_email_from.strip(),
+                                    settings.alert_email_from_name)
     return _sender
 
 
@@ -130,7 +132,11 @@ def set_sender(sender: EmailSender | None) -> None:
 
 def email_configured() -> bool:
     s = get_sender()
-    return s.configured() if isinstance(s, BrevoEmailSender) else True
+    return s.configured() if isinstance(s, ResendEmailSender) else True
+
+
+def email_provider_label() -> str:
+    return getattr(get_sender(), "name", "email")
 
 
 # --------------------------------------------------------------------------- templates

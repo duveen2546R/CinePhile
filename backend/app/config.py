@@ -25,11 +25,11 @@ class Settings(BaseSettings):
     def _default_db(cls, v):
         return v if v and str(v).strip() else f"sqlite:///{BACKEND_DIR / 'cinephile.db'}"
 
-    # Brevo transactional email (https://developers.brevo.com/reference/sendtransacemail)
-    brevo_api_key: str = ""
+    # Resend (https://resend.com): API key starting with re_
+    resend_api_key: str = ""
     # Optional: also copy "a site is not responding" emails to this admin address
     alert_email_to: str = ""
-    alert_email_from: str = ""  # must be a sender verified in your Brevo account
+    alert_email_from: str = ""  # an address on a domain verified in Resend (or onboarding@resend.dev for testing)
     alert_email_from_name: str = "Cinephile Alerts"
 
     # Polling

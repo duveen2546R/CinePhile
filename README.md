@@ -4,13 +4,13 @@ Get an email the moment tickets open for a movie in an Indian city. You can narr
 it to particular theatres, formats (IMAX, 4DX, Dolby, ScreenX…), a language, and a
 date range.
 
-React (Vite + TypeScript) frontend, FastAPI backend, SQLite, Brevo for email.
+React (Vite + TypeScript) frontend, FastAPI backend, Supabase Postgres, Resend for email.
 
 ## Quick start
 
 ```bash
 make install            # Python venv + npm packages
-cp .env.example .env    # then fill in DATABASE_URL (Supabase) and the Brevo settings
+cp .env.example .env    # then fill in DATABASE_URL (Supabase) and the Resend settings
 make db-schema          # create the tables in Supabase (safe to re-run)
 make dev                # backend on :8000, UI on http://localhost:5173
 ```
@@ -75,21 +75,21 @@ Each person sees only their own watches, alerts and live feed.
 If you ran an older version with SQLite, delete `backend/cinephile.db` before starting.
 The backend tells you if you need to.
 
-### Email (Brevo)
+### Email (Resend)
 
-1. Create an API key at Brevo → SMTP & API → API keys.
-2. Verify the address you send from (Brevo → Senders).
-3. Set `BREVO_API_KEY` and `ALERT_EMAIL_FROM` in `.env`. `ALERT_EMAIL_TO` is optional:
-   it's an admin address that also gets "site not responding" warnings.
-4. Restart the backend, sign in, and click **Send test email** under Alerts.
+1. Create an account at resend.com and an API key (Resend → API Keys, "Sending access").
+2. Verify a domain you own (Resend → Domains → add the DNS records it shows).
+3. Set `RESEND_API_KEY` and `ALERT_EMAIL_FROM` (an address on that domain, e.g.
+   `alerts@yourdomain.com`) in `.env` and in Render. `ALERT_EMAIL_TO` is optional: an
+   admin address that also gets "site not responding" warnings.
+4. Sign in and click **Send test email** under Alerts.
+
+Without a verified domain, Resend only delivers to your own Resend account address, using
+`ALERT_EMAIL_FROM=onboarding@resend.dev`. That's fine for trying it out, but other users
+won't get emails. Resend is called over HTTPS, so there's no IP allow-listing and Render's
+free plan can send. Free plan: 3,000 emails a month, 100 a day.
 
 Without a key the app still works, and each email is logged as "Not sent, email is off".
-
-Brevo blocks API calls from IP addresses it doesn't recognise. If emails fail with
-"Brevo blocked this computer's IP address", authorize the IP in Brevo → Security →
-Authorized IPs. Home IPv6 addresses can change, so you may need to do it again later.
-A Gmail address as the sender works, but a domain you control (authenticated in Brevo)
-lands in inboxes more reliably.
 
 ## How it works
 
@@ -98,7 +98,7 @@ React ──REST──▶ FastAPI ──▶ SQLite
   ▲               │
   └── SSE ────────┤  APScheduler: one job per active watch (default every 120 s ± 20 %)
                   │  source adapter → snapshot → diff against last snapshot → new events
-                  └▶ Brevo digest email + live push to the browser
+                  └▶ Resend digest email + live push to the browser
 ```
 
 * **Polling, not push.** No ticketing site announces releases. Each watch is checked
@@ -201,7 +201,7 @@ Create a **Web Service** from the GitHub repo, with no deployment files needed:
 * The backend serves the built UI itself, so it's one service on one URL.
 * Keep `--workers 1`: the alert scheduler runs inside the process, so two workers would
   check every watch twice and send duplicate emails.
-* Environment variables: the same as `.env` (`DATABASE_URL`, `BREVO_API_KEY`,
+* Environment variables: the same as `.env` (`DATABASE_URL`, `RESEND_API_KEY`,
   `ALERT_EMAIL_FROM`), plus `APP_URL=https://<your-service>.onrender.com`,
   `COOKIE_SECURE=true` and `ENABLE_FAKE_SOURCE=false`. Never commit `.env`.
 * `backend/certs/prod-ca-2021.crt` must be committed; the Supabase connection is
@@ -212,9 +212,6 @@ Create a **Web Service** from the GitHub repo, with no deployment files needed:
   Render sets that variable for you. This uses about 744 of the free plan's 750
   instance hours a month, so run only this one free service, or use a paid instance,
   which never sleeps.
-* **Brevo:** emails now come from Render's IP addresses, not your home connection. In
-  Brevo → Security → Authorized IPs, turn IP blocking off, or add Render's outbound IPs
-  (shown in the Render dashboard under Connect → Outbound).
 * Run `make db-schema` from your machine whenever there's a new migration.
 
 ## Running it continuously on a Mac
@@ -238,7 +235,7 @@ backend/app/
   diff.py          filters + snapshot diff (pure functions)
   scheduler.py     polling, dedupe, backoff, source health
   sources/         base.py (contract), district.py, bookmyshow.py, fake.py
-  notify/          email.py (Brevo + templates), bus.py (SSE pub/sub), service.py
+  notify/          email.py (Resend + templates), bus.py (SSE pub/sub), service.py
   api/             auth, watches, events (+ /events/stream SSE), sources, settings
 backend/scripts/apply_schema.py   make db-schema / make db-check
 supabase/migrations/              the database schema (source of truth on Supabase)

@@ -120,39 +120,15 @@ def test_blocked_source_backs_off_and_emails_once(client, fake, sender):
 
 def test_email_not_configured_is_logged_as_skipped(fake):
     from app.notify import email as email_mod
-    email_mod.set_sender(None)  # real Brevo sender with no key
+    email_mod.set_sender(None)  # real Resend sender with no key
     with TestClient(app) as c:
         c.post("/api/auth/register", json=USER)
         log = c.post("/api/notifications/test").json()
-    assert log["status"] == "skipped" and "BREVO_API_KEY" in log["error"]
+    assert log["status"] == "skipped" and "RESEND_API_KEY" in log["error"]
     with Session(db.engine) as s:
         assert s.exec(select(ShowEvent)).all() == []
 
 
-async def test_brevo_ip_block_is_explained():
-    import httpx
-    from app.notify.email import BrevoEmailSender, EmailMessage
-
-    body = '{"code":"unauthorized","message":"We have detected you are using an unrecognised IP address 192.0.2.1."}'
-    calls = []
-
-    def handler(req):
-        calls.append(req)
-        return httpx.Response(401, text=body)
-
-    s = BrevoEmailSender("xkeysib-test", "from@example.com", "Cinephile",
-                         client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-    import pytest as _pt
-    with _pt.raises(RuntimeError) as ei:
-        await s.send(EmailMessage("s", "<p>h</p>", "t", ["to@example.com"]))
-    assert "Authorized IPs" in str(ei.value)
-    assert len(calls) == 1  # a 401 is not retried
-
-
-def test_brevo_permission_error_is_explained():
-    from app.notify.email import _explain_brevo_error
-    body = '{"message":"api key is not authorized for resource \\"transactional.email\\"","code":"permission_denied"}'
-    assert "Transactional emails' permission" in _explain_brevo_error(403, body)
 
 
 async def test_keepalive_targets_the_public_url(monkeypatch):
