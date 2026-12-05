@@ -113,6 +113,7 @@ class WatchSpec:
     date_from: Optional[date] = None
     date_to: Optional[date] = None
     watch_id: Optional[int] = None
+    stop_when_open: bool = False  # booking-only poll: stop fetching once a match is confirmed
 
 
 class SourceError(Exception):

@@ -18,7 +18,7 @@ class WatchCreate(BaseModel):
     language: Optional[str] = None
     date_from: Optional[date] = None
     date_to: Optional[date] = None
-    poll_seconds: Optional[int] = Field(default=None, ge=30, le=3600)
+    poll_seconds: Optional[int] = Field(default=None, ge=15, le=3600)
 
     @model_validator(mode="after")
     def _dates(self):
@@ -34,7 +34,7 @@ class WatchUpdate(BaseModel):
     language: Optional[str] = None
     date_from: Optional[date] = None
     date_to: Optional[date] = None
-    poll_seconds: Optional[int] = Field(default=None, ge=30, le=3600)
+    poll_seconds: Optional[int] = Field(default=None, ge=15, le=3600)
 
 
 # Changing any of these starts a fresh baseline, so a wider filter does not report

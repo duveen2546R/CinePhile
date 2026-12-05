@@ -17,23 +17,27 @@ It reads the same JSON the in.bookmyshow.com website loads in your browser
   HTML pages contain links like /movies/<city>/<slug>/ET00439706.
 * Cities: GET /api/explore/v1/discover/regions
 
-The site sits behind Cloudflare bot protection. When it refuses a request (403, 429
-or an HTML challenge page) this adapter raises SourceError(blocked=True); the
-scheduler then backs off and marks the source unhealthy. It does not try to get
-around the protection.
+The default transport uses browser-compatible TLS/HTTP2. If the site still refuses
+a request or serves a challenge, the scheduler backs off and reports the error.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 import random
 import re
 import time
 from datetime import date, datetime
+from html import unescape
 from typing import Any, Optional
+from urllib.parse import urljoin
 
 import httpx
 
 from ..timeutil import now_ist
+from ..diff import apply_filters
+from .bookmyshow_http import BookMyShowTransport
 from .base import (
     BOOKABLE,
     COMING_SOON,
@@ -49,11 +53,9 @@ from .base import (
 )
 
 BASE_URL = "https://in.bookmyshow.com"
-USER_AGENT = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-)
 MAX_DATES_PER_LANGUAGE = 10
+CITIES_TTL = 86400
+VENUES_TTL = 21600
 
 AVAILABILITY = {"3": "available", "2": "filling fast", "1": "almost full", "0": "sold out"}
 
@@ -63,6 +65,12 @@ FALLBACK_CITIES = [
     City("KOLK", "Kolkata"), City("AHD", "Ahmedabad"), City("KOCH", "Kochi"),
     City("CHD", "Chandigarh"),
 ]
+FALLBACK_CITIES = [City(c.code, c.name, popular=True) for c in FALLBACK_CITIES]
+FALLBACK_SLUGS = dict(zip(
+    [c.code for c in FALLBACK_CITIES],
+    ["mumbai", "national-capital-region-ncr", "bengaluru", "hyderabad", "chennai",
+     "pune", "kolkata", "ahmedabad", "kochi", "chandigarh"],
+))
 
 MOVIE_LINK_RE = re.compile(r"/movies/([a-z0-9-]+)/([a-z0-9-]+)/(ET\d{8})")
 
@@ -212,6 +220,84 @@ def parse_movie_links(html: str, status: str) -> list[Movie]:
     return list(seen.values())
 
 
+def _initial_state(page: str) -> dict[str, Any]:
+    match = re.search(r"window\.__INITIAL_STATE__\s*=\s*", page)
+    if not match:
+        return {}
+    try:
+        state, _ = json.JSONDecoder().raw_decode(page[match.end():])
+    except ValueError as exc:
+        raise SourceError("BookMyShow returned unreadable page data") from exc
+    return state if isinstance(state, dict) else {}
+
+
+def _queries(state: dict, key: str):
+    for query in (state.get(key) or {}).get("queries", {}).values():
+        yield query.get("data") or {}
+
+
+def _walk(value: Any):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk(child)
+
+
+def parse_movie_page(page: str, status: str) -> list[Movie]:
+    """Read listing cards, retaining their actual titles and language metadata."""
+    movies: dict[str, Movie] = {}
+    for data in _queries(_initial_state(page), "exploreApi"):
+        for card in _walk(data.get("listings") or []):
+            url = card.get("ctaUrl") or ""
+            match = MOVIE_LINK_RE.search(url)
+            if not match:
+                continue
+            lines = ["".join(c.get("text", "") for c in line.get("components", []))
+                     for line in card.get("text") or []]
+            code = match[3]
+            is_movie_card = card.get("styleId") == "listings-movie-card-style"
+            languages = (lines[2] if is_movie_card and len(lines) > 2
+                         else (card.get("analytics") or {}).get("language", "").title())
+            movies.setdefault(code, Movie(
+                id=code, name=unescape(lines[0]) if lines else match[2].replace("-", " ").title(),
+                status=status, url=urljoin(BASE_URL, url),
+                censor=lines[1] if is_movie_card and len(lines) > 1 else None,
+                languages=tuple(l.strip() for l in re.split(r"[,|]", languages) if l.strip()),
+            ))
+    # Some pages only include server-rendered links; also capture cards outside
+    # the initial listing (e.g. a spotlight rail), without replacing richer data.
+    for movie in parse_movie_links(page, status):
+        movies.setdefault(movie.id, movie)
+    if not movies and not _initial_state(page):
+        raise SourceError("BookMyShow movie page has no readable listing data")
+    return list(movies.values())
+
+
+def parse_venues_page(page: str, city_slug: str) -> list[Venue]:
+    venues: dict[str, Venue] = {}
+    state = _initial_state(page)
+    queries = list(_queries(state, "fetchVenuesListingApi"))
+    if not queries:
+        raise SourceError("BookMyShow cinema page has no readable theatre data")
+    for data in queries:
+        if "venues" not in data or data.get("error"):
+            raise SourceError("BookMyShow could not load the theatre directory")
+        for item in data["venues"] or []:
+            code, name = item.get("VenueCode"), item.get("VenueName")
+            if not code or not name:
+                continue
+            slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+            details = [item.get("VenueAddress"), item.get("availableEventFormats", "").replace("|", ", ")]
+            venues[code] = Venue(
+                code, name, " · ".join(d for d in details if d) or None,
+                f"{BASE_URL}/cinemas/{city_slug}/{slug}/buytickets/{code}",
+            )
+    return sorted(venues.values(), key=lambda v: v.name.lower())
+
+
 # --------------------------------------------------------------------------- adapter
 
 
@@ -223,10 +309,10 @@ class BookMyShowAdapter:
         self.throttle = Throttle(min_interval)
         self.client = client or httpx.AsyncClient(
             base_url=BASE_URL,
+            transport=BookMyShowTransport(),
             timeout=httpx.Timeout(20.0, connect=10.0),
             follow_redirects=True,
             headers={
-                "User-Agent": USER_AGENT,
                 "Accept-Language": "en-IN,en;q=0.9",
                 "Referer": BASE_URL + "/",
             },
@@ -234,7 +320,14 @@ class BookMyShowAdapter:
         # The website generates a random visitor id like this one for every browser.
         self.visitor_id = f"1.{random.randint(10**8, 10**9 - 1)}.{int(time.time() * 1000)}"
         self._cities: list[City] | None = None
-        self._slugs: dict[str, str] = {}
+        self._cities_at = 0.0
+        self._cities_ttl = CITIES_TTL
+        self._slugs: dict[str, str] = dict(FALLBACK_SLUGS)
+        self._movies: dict[str, tuple[float, list[Movie]]] = {}
+        self._venues: dict[str, tuple[float, list[Venue]]] = {}
+        self._cities_lock = asyncio.Lock()
+        self._movies_lock = asyncio.Lock()
+        self._venues_lock = asyncio.Lock()
 
     # ---- http
     def _api_headers(self, city_code: str) -> dict[str, str]:
@@ -256,7 +349,9 @@ class BookMyShowAdapter:
             except httpx.HTTPError as e:
                 raise SourceError(f"network error: {e.__class__.__name__}: {e}") from e
         ctype = r.headers.get("content-type", "")
-        if r.status_code in (403, 429, 503) or (want_json and "text/html" in ctype):
+        challenge = any(marker in r.text.lower() for marker in
+                        ("<title>just a moment", "<title>attention required", "cf-chl-"))
+        if r.status_code in (403, 429, 503) or challenge or (want_json and "text/html" in ctype):
             retry = r.headers.get("retry-after")
             raise SourceError(
                 f"BookMyShow refused the request (HTTP {r.status_code}"
@@ -279,34 +374,53 @@ class BookMyShowAdapter:
         return self._slugs.get(city_code, city_code.lower())
 
     async def list_cities(self) -> list[City]:
-        if self._cities is None:
+        async with self._cities_lock:
+            if self._cities is not None and time.time() - self._cities_at < self._cities_ttl:
+                return self._cities
             try:
                 data = await self._get(
                     "/api/explore/v1/discover/regions",
                     headers={"Accept": "application/json, text/plain, */*"},
                 )
             except SourceError:
-                return FALLBACK_CITIES  # not cached: try the real list again next time
+                self._cities = self._cities or FALLBACK_CITIES
+                self._cities_at = time.time()
+                self._cities_ttl = 300  # don't request a refused directory on every poll
+                return self._cities
             root = data.get("BookMyShow") or {}
             cities = []
             for item in (root.get("TopCities") or []) + (root.get("OtherCities") or []):
                 code, name = item.get("RegionCode"), item.get("RegionName")
                 if code and name:
-                    cities.append(City(code, name))
+                    cities.append(City(code, name, item in (root.get("TopCities") or [])))
                     if item.get("RegionSlug"):
                         self._slugs[code] = item["RegionSlug"]
-            self._cities = cities
+            if not cities:
+                raise SourceError("BookMyShow returned no cities")
+            self._cities = list({c.code: c for c in cities}.values())
+            self._cities_at = time.time()
+            self._cities_ttl = CITIES_TTL
         return self._cities
 
     async def _ensure_slugs(self) -> None:
-        if self._cities is None:
-            try:
-                await self.list_cities()
-            except SourceError:
-                pass  # fall back to the lower-cased city code
+        await self.list_cities()
 
     # ---- movies
     async def search_movies(self, city_code: str, query: str) -> list[Movie]:
+        _, movies = await self.list_movies(city_code)
+        q = query.lower().strip()
+        return [m for m in movies if not q or q in m.name.lower() or q == m.id.lower()]
+
+    async def list_movies(self, city_code: str, max_age: float = 900) -> tuple[float, list[Movie]]:
+        async with self._movies_lock:
+            cached = self._movies.get(city_code)
+            if cached and time.time() - cached[0] < max_age:
+                return cached
+            entry = time.time(), await self._load_movies(city_code)
+            self._movies[city_code] = entry
+            return entry
+
+    async def _load_movies(self, city_code: str) -> list[Movie]:
         await self._ensure_slugs()
         slug = self._slug(city_code)
         html_headers = {"Accept": "text/html,application/xhtml+xml"}
@@ -314,27 +428,32 @@ class BookMyShowAdapter:
         for path, status in ((f"/explore/movies-{slug}", BOOKABLE),
                              (f"/explore/upcoming-movies-{slug}", COMING_SOON)):
             html = await self._get(path, headers=html_headers, want_json=False)
-            for m in parse_movie_links(html, status):
+            for m in parse_movie_page(html, status):
                 movies.setdefault(m.id, m)
-        q = query.lower().strip()
-        out = [m for m in movies.values() if not q or q in m.name.lower() or q == m.id.lower()]
-        return out
-
-    async def list_movies(self, city_code: str, max_age: float = 900) -> tuple[float, list[Movie]]:
-        return time.time(), await self.search_movies(city_code, "")
+        return list(movies.values())
 
     async def list_venues(self, city_code: str) -> list[Venue]:
-        raise SourceError(
-            "BookMyShow blocks requests from this app (its Cloudflare bot protection returns 403, "
-            "even for its own sitemaps), so its theatre list can't be loaded. Pick District to see "
-            "theatres; it lists most of the same cinemas.", blocked=False)
+        async with self._venues_lock:
+            cached = self._venues.get(city_code)
+            if cached and time.time() - cached[0] < VENUES_TTL:
+                return cached[1]
+            await self._ensure_slugs()
+            slug = self._slug(city_code)
+            page = await self._get(f"/{slug}/cinemas", want_json=False,
+                                   headers={"Accept": "text/html,application/xhtml+xml"})
+            venues = parse_venues_page(page, slug)
+            self._venues[city_code] = (time.time(), venues)
+            return venues
 
     async def _resolve_movie_id(self, spec: WatchSpec) -> Optional[str]:
         if spec.movie_id:
-            return spec.movie_id
-        m = re.search(r"ET\d{8}", spec.movie_query)
+            match = re.search(r"ET\d{8}", spec.movie_id, re.I)
+            if not match:
+                raise SourceError("Use a BookMyShow movie link or ET code for this watch")
+            return match.group().upper()
+        m = re.search(r"ET\d{8}", spec.movie_query, re.I)
         if m:
-            return m.group(0)
+            return m.group(0).upper()
         found = await self.search_movies(spec.city_code, spec.movie_query)
         return found[0].id if found else None
 
@@ -352,9 +471,12 @@ class BookMyShowAdapter:
             headers=self._api_headers(spec.city_code),
         )
         name, status, options = parse_synopsis(syn)
-        movie_url = f"{BASE_URL}/movies/{self._slug(spec.city_code)}/x/{movie_id}"
+        slug = re.sub(r"[^a-z0-9]+", "-", (name or "movie").lower()).strip("-")
+        movie_url = f"{BASE_URL}/movies/{self._slug(spec.city_code)}/{slug}/{movie_id}"
         if status != BOOKABLE:
             return ShowSnapshot(status, movie_id, name or spec.movie_query, movie_url, [])
+        if not options:
+            raise SourceError("BookMyShow booking details contain no language or format options")
 
         languages = list(options)
         if spec.language:
@@ -363,14 +485,15 @@ class BookMyShowAdapter:
         start = max(spec.date_from or now_ist().date(), now_ist().date())
         shows: list[Show] = []
         all_dates: set[str] = set()
+        confirmed = False
         for lang in languages:
             fmts = options[lang]
             fmt_by_code = {code: dim for dim, code in fmts}
             ref = fmts[0][1]
             fetched: set[str] = set()
             pending = [start.strftime("%Y%m%d")]
-            dates_known: list[str] = []
-            while pending and len(fetched) < MAX_DATES_PER_LANGUAGE:
+            requests = 0
+            while pending and requests < MAX_DATES_PER_LANGUAGE:
                 code = pending.pop(0)
                 if code in fetched:
                     continue
@@ -382,6 +505,7 @@ class BookMyShowAdapter:
                             "language": lang.lower(), "refEventCode": ref},
                     headers=self._api_headers(spec.city_code),
                 )
+                requests += 1
                 fetched.add(code)
                 served, dates, day_shows = parse_showtimes(
                     payload, movie_id=movie_id, movie_name=name, language=lang,
@@ -391,13 +515,25 @@ class BookMyShowAdapter:
                     fetched.add(served)
                 shows.extend(day_shows)
                 all_dates.update(dates)
-                if not dates_known and dates:
-                    dates_known = dates
-                    pending.extend(
-                        d for d in dates
-                        if d not in fetched and _in_range(d, spec.date_from, spec.date_to)
+                if spec.stop_when_open:
+                    unrestricted = not (spec.venue_ids or spec.formats or spec.language)
+                    confirmed = bool(apply_filters(day_shows, spec)) or (
+                        unrestricted and any(_in_range(d, start, spec.date_to) for d in dates)
                     )
-        open_dates = {datetime.strptime(d, "%Y%m%d").date() for d in all_dates if d.isdigit()}
+                    if confirmed:
+                        break
+                pending.extend(
+                    d for d in dates
+                    if d not in fetched and d not in pending and _in_range(d, start, spec.date_to)
+                )
+            if confirmed:
+                break
+        # The API can serve its first open day instead of the requested day.
+        # Keep its advertised dates, but never return out-of-range or duplicate shows.
+        shows = list({s.key(self.name): s for s in shows
+                      if _in_range(s.show_datetime.strftime("%Y%m%d"), start, spec.date_to)}.values())
+        open_dates = {datetime.strptime(d, "%Y%m%d").date() for d in all_dates
+                      if _in_range(d, None, None)}
         open_dates |= {s.show_datetime.date() for s in shows}
         return ShowSnapshot(BOOKABLE, movie_id, name, movie_url, shows, sorted(open_dates))
 

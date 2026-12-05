@@ -96,17 +96,25 @@ Without a key the app still works, and each email is logged as "Not sent, email 
 ```
 React ──REST──▶ FastAPI ──▶ SQLite
   ▲               │
-  └── SSE ────────┤  APScheduler: one job per active watch (default every 120 s ± 20 %)
+  └── SSE ────────┤  APScheduler: one job per active watch (target every 15 s + up to 20 % jitter)
                   │  source adapter → snapshot → diff against last snapshot → new events
                   └▶ Resend digest email + live push to the browser
 ```
 
-* **Polling, not push.** No ticketing site announces releases. Each watch is checked
-  every couple of minutes, so an alert arrives within about one interval of the
-  release. Each site gets at most one request every 4 s, however many watches you have.
-* **No duplicate alerts.** The first check of a watch only records what's already on
-  sale. After that, each show is identified by (site, theatre, movie, date-time, format)
-  and alerts only once, ever. Shows found in the same check arrive in one email.
+* **Polling, not push.** Active watches target a check every 15 seconds, with up to
+  20% additional jitter. Each site gets at most one request every 4 seconds across
+  all watches. Network time, multiple requests per check, queued watches, site
+  caching and backoff can add delays. This is not a guaranteed 1–5 second alert.
+  The browser receives an SSE update after detection; email delivery can take longer.
+* **Stop when open.** A watch automatically finishes once bookings matching its
+  selected dates, theatres, language and format are confirmed open. Its card stays
+  visible as "Booking open"; no further automatic checks run. District's "Probably
+  open" evidence does not finish the watch, nor do theatre dates alone when a
+  language or format filter still needs confirmation. "Watch again" restarts it;
+  changing filters through the API also restarts it unless explicitly paused.
+* **No duplicate alerts.** An already-open watch gets one booking-open alert on its
+  first check. Each show is identified by (site, theatre, movie, date-time, format)
+  and alerts only once. Shows found in the same check arrive in one email.
 * **Two kinds of alert:** *bookings opened* (a movie goes from "coming soon" to
   bookable in your city) and *new show* (a show that matches your filters appears).
 * **Changing a watch's filters** starts a fresh baseline, so widening a filter doesn't
@@ -124,7 +132,7 @@ React ──REST──▶ FastAPI ──▶ SQLite
 
 ## Ticketing sites
 
-### BookMyShow: built, but currently refused
+### BookMyShow: working
 
 `backend/app/sources/bookmyshow.py` reads the same JSON the in.bookmyshow.com website
 loads, mapped in December 2026:
@@ -133,18 +141,31 @@ loads, mapped in December 2026:
 |---|---|
 | Movie status, plus language and format event codes | `/api/movies/v1/synopsis/init/dynamic?eventcode=ET…&regionCode=…` |
 | Showtimes, all theatres, one language and one date | `/api/movies-data/v5/showtimes-by-event/primary-dynamic?etCodes=*&dateCode=…&language=…` |
-| Movie lists (search) | `/explore/movies-<city>` and `/explore/upcoming-movies-<city>` HTML |
+| Movie lists (search) | `/explore/movies-<city>` and `/explore/upcoming-movies-<city>` HTML, including embedded titles and languages (cached 15 min) |
 | Cities | `/api/explore/v1/discover/regions` |
+| Theatres | `/<city>/cinemas`, from embedded directory data, with addresses and formats (cached 6 h) |
 
-**Current status:** BookMyShow's Cloudflare protection answers requests from the
-Python backend with HTTP 403, including the sitemaps its robots.txt lists for crawlers.
-So BookMyShow's movie and theatre lists can't be loaded either; the app says so. It serves the same data to a normal browser. The adapter
-reports this and backs off. Getting past the protection is deliberately out of scope.
-The parsing is covered by tests built on the response shapes, so the adapter works
-again if BookMyShow ever accepts these requests.
+BookMyShow rejects the default Python HTTPS client. Its adapter uses `curl_cffi`
+with a Chrome TLS/HTTP2 profile and a reusable visitor session for public pages and
+JSON APIs. No browser installation or BookMyShow account is needed. Install the
+updated backend requirements, then restart the backend. District remains the default.
 
-In the UI you can paste a BookMyShow movie link (or its `ET…` code) instead of
-searching.
+The city directory is cached for 24 hours and includes popular-city flags and the
+site's actual URL slugs (for example, `BANG` maps to `bengaluru`). If it is temporarily
+unavailable, a small built-in city list is used and the directory is retried after
+5 minutes. Live verification on 5 December 2026 loaded 2,071 cities, 113 Mumbai
+theatres, 13 Tirupati theatres, and movie showtimes.
+
+Polling checks each available language, or just the chosen one, and follows the
+advertised dates within your date range, up to 10 requests per language per poll.
+It stops fetching further dates and languages as soon as it confirms a matching booking.
+Theatre, format, language, and date filters feed the same alert and deduplication
+pipeline as District. If BookMyShow refuses a request (403/429) or returns a challenge,
+the adapter reports it and backs off; it does not solve challenges or rotate proxies.
+Access can vary by deployment network, so verify the source after deploying.
+
+The dropdown includes movies embedded in the public now-showing and upcoming pages.
+For a movie outside those initial listings, paste its BookMyShow link (or `ET…` code).
 
 ### District: working (the default)
 

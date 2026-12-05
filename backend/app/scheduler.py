@@ -18,7 +18,7 @@ from sqlmodel import Session, col, select
 
 from . import db
 from .config import settings
-from .diff import PreviousSnapshot, detect
+from .diff import PreviousSnapshot, bookings_confirmed, detect
 from .models import ShowEvent, Snapshot, SourceHealth, User, Watch
 from .notify.bus import bus
 from .notify.email import render_degraded, render_digest
@@ -48,12 +48,20 @@ def spec_for(w: Watch) -> WatchSpec:
     return WatchSpec(
         city_code=w.city_code, movie_query=w.movie_query, movie_id=w.movie_id,
         venue_ids=list(w.venue_ids or []), formats=list(w.formats or []), language=w.language,
-        date_from=w.date_from, date_to=w.date_to, watch_id=w.id,
+        date_from=w.date_from, date_to=w.date_to, watch_id=w.id, stop_when_open=True,
     )
 
 
 def interval_for(w: Watch) -> int:
     return max(settings.poll_min_seconds, w.poll_seconds or settings.poll_seconds)
+
+
+def watch_completed(w: Watch) -> bool:
+    return not w.active and bookings_confirmed(spec_for(w), w.last_movie_status)
+
+
+def _watch_json(w: Watch) -> dict:
+    return {**w.model_dump(mode="json"), "completed": watch_completed(w)}
 
 
 def _health(s: Session, source: str) -> SourceHealth:
@@ -68,6 +76,7 @@ class Poller:
     def __init__(self) -> None:
         self.scheduler = AsyncIOScheduler(timezone=IST)
         self._source_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._watch_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -160,6 +169,11 @@ class Poller:
 
     # ------------------------------------------------------------------ polling
     async def poll_watch(self, watch_id: int, force: bool = False) -> PollResult:
+        # Manual checks and scheduled checks must not race on the same watch.
+        async with self._watch_locks[watch_id]:
+            return await self._poll_watch(watch_id, force)
+
+    async def _poll_watch(self, watch_id: int, force: bool = False) -> PollResult:
         with Session(db.engine) as s:
             w = s.get(Watch, watch_id)
             if w is None:
@@ -184,6 +198,19 @@ class Poller:
             return self._mark_watch(watch_id, PollResult(watch_id, ok=False, skipped=msg, error=msg))
 
         async with self._source_locks[source]:
+            # A queued poll may have waited behind another movie's request. Honor
+            # pauses, completed watches and newly imposed backoff before fetching.
+            with Session(db.engine) as s:
+                queued_watch = s.get(Watch, watch_id)
+                if queued_watch is None:
+                    return PollResult(watch_id, ok=False, skipped="watch not found")
+                spec = spec_for(queued_watch)
+                if not force:
+                    if not queued_watch.active:
+                        return PollResult(watch_id, ok=False, skipped="watch paused")
+                    h = s.get(SourceHealth, source)
+                    if h and h.backoff_until and h.backoff_until > now_ist():
+                        return PollResult(watch_id, ok=False, skipped="source is backing off")
             try:
                 snap = await adapter.fetch_shows(spec)
             except SourceError as e:
@@ -202,6 +229,10 @@ class Poller:
             w = s.get(Watch, watch_id)
             if w is None:
                 return PollResult(watch_id, ok=False, skipped="watch deleted")
+            if spec_for(w) != spec:
+                return PollResult(watch_id, ok=False, skipped="watch filters changed")
+            if not w.active and not force:
+                return PollResult(watch_id, ok=False, skipped="watch paused")
             last = s.exec(
                 select(Snapshot).where(Snapshot.watch_id == watch_id)
                 .order_by(col(Snapshot.id).desc()).limit(1)
@@ -279,7 +310,16 @@ class Poller:
                     continue
                 s.refresh(ev)
                 result.new_events.append(ev)
-            watch_json = w.model_dump(mode="json")
+            # Persist alerts before finishing, so a failed event write cannot
+            # leave an inactive watch without a recorded alert.
+            if bookings_confirmed(spec, status):
+                w.active = False
+                s.add(w)
+                s.commit()
+            watch_json = _watch_json(w)
+
+        if not watch_json["active"]:
+            self.sync_jobs()
 
         for ev in result.new_events:
             bus.publish("show_event", ev.model_dump(mode="json"), user_id=user_id)
@@ -299,7 +339,7 @@ class Poller:
                     w.last_polled_at = now_ist()
                 s.add(w)
                 s.commit()
-                bus.publish("watch", w.model_dump(mode="json"), user_id=w.user_id)
+                bus.publish("watch", _watch_json(w), user_id=w.user_id)
         return result
 
     # ------------------------------------------------------------------ health

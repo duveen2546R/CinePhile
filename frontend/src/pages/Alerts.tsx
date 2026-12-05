@@ -98,8 +98,10 @@ export function Alerts({
         <Sites sources={sources} />
         {settings && (
           <p className="muted small">
-            Each watch is checked every {Math.round(settings.poll_seconds / 60)} minutes, give or take 20%, and each
-            site gets at most one request every {settings.source_min_interval_seconds} seconds.
+            Active watches target a check every {Math.max(settings.poll_seconds, settings.poll_min_seconds)} seconds,
+            with a little variation. Checks stop when matching bookings are confirmed open. Each site gets at most
+            one request every {settings.source_min_interval_seconds} seconds, so busy queues and site rate limits can
+            delay alerts. Live updates appear as soon as a check finishes; email delivery can take longer.
           </p>
         )}
 

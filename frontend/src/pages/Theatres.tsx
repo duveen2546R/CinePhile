@@ -70,7 +70,7 @@ export function Theatres({ sources }: { sources: Source[] }) {
             ? `${venues.length} theatre${venues.length === 1 ? "" : "s"} in ${cityName} on ${label}.`
             : ""}
       </p>
-      {venues.length >= 100 && (
+      {source === "district" && venues.length >= 100 && (
         <p className="hint">
           {label} lists at most 100 theatres per city on its public pages, so this list may be cut off. Theatres
           that your watches come across are added too.

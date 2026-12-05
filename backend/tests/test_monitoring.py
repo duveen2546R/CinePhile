@@ -1,0 +1,160 @@
+"""Booking-only monitoring: stop confirmed watches and honor shared backoff."""
+
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import settings
+from app.diff import bookings_confirmed
+from app.main import app
+from app.notify.bus import bus
+from app.scheduler import Poller
+from app.sources.base import SourceError, WatchSpec
+
+
+@pytest.fixture
+def client(fake, sender):
+    with TestClient(app) as client:
+        client.post("/api/auth/register", json={
+            "name": "Asha", "email": "asha@example.com", "password": "popcorn-2026",
+        })
+        sender.sent.clear()
+        yield client
+
+
+def create_watch(client, **extra):
+    response = client.post("/api/watches", json={
+        "source": "fake", "city_code": "MUMBAI", "movie_query": "Dune",
+        "movie_id": "FAKE-DUNE3", **extra,
+    })
+    assert response.status_code == 201
+    return response.json()
+
+
+@pytest.mark.parametrize(("status", "filters", "expected"), [
+    ("bookable", {"formats": ["IMAX"], "venue_ids": ["V1"], "language": "English"}, True),
+    ("dates_open", {}, True),
+    ("dates_open", {"venue_ids": ["V1"]}, False),
+    ("dates_open", {"language": "English"}, False),
+    ("open_at_theatre", {"venue_ids": ["V1"]}, True),
+    ("open_at_theatre", {"venue_ids": ["V1"], "formats": ["IMAX"]}, False),
+    ("open_at_theatre", {"venue_ids": ["V1"], "language": "English"}, False),
+    ("likely_at_theatre", {"venue_ids": ["V1"]}, False),
+    ("coming_soon", {}, False),
+    ("not_open_yet", {}, False),
+])
+def test_only_confirmed_matching_bookings_finish_the_watch(status, filters, expected):
+    assert bookings_confirmed(WatchSpec(city_code="X", movie_query="Movie", **filters), status) is expected
+
+
+async def test_confirmed_watch_removes_job_and_stops_fetching(client, fake, sender):
+    watch = create_watch(client)
+    owner = client.get("/api/auth/me").json()["id"]
+    messages = bus.subscribe(owner)
+    poller = Poller()
+    poller.scheduler.start()
+    try:
+        poller.sync_jobs()
+        assert poller.scheduler.get_job(f"watch-{watch['id']}") is not None
+        result = await poller.poll_watch(watch["id"])
+        assert result.ok and result.baseline
+        assert poller.scheduler.get_job(f"watch-{watch['id']}") is None
+        assert fake.polls["FAKE-DUNE3"] == 1
+        finished = client.get(f"/api/watches/{watch['id']}").json()
+        assert finished["completed"] and not finished["active"]
+        assert finished["last_movie_status"] == "bookable" and finished["next_poll_at"] is None
+        again = await poller.poll_watch(watch["id"])
+        assert again.skipped == "watch paused"
+        assert fake.polls["FAKE-DUNE3"] == 1 and len(sender.sent) == 1
+        updates = []
+        while not messages.empty():
+            updates.append(messages.get_nowait())
+        watch_update = next(m for m in updates if m["type"] == "watch")
+        assert watch_update["data"]["completed"] and not watch_update["data"]["active"]
+    finally:
+        bus.unsubscribe(messages)
+        poller.shutdown()
+
+
+async def test_filtered_watch_keeps_checking_until_matching_show_opens(client, fake):
+    watch = create_watch(client, formats=["IMAX"], venue_ids=["DEMO-IMAX-LP"], language="English")
+    poller = Poller()
+    first = await poller.poll_watch(watch["id"])
+    assert first.ok and first.show_count == 0
+    pending = client.get(f"/api/watches/{watch['id']}").json()
+    assert pending["active"] and not pending["completed"]
+    second = await poller.poll_watch(watch["id"])
+    assert second.ok and second.show_count == 1
+    assert [e.kind for e in second.new_events] == ["booking_opened", "new_show"]
+    finished = client.get(f"/api/watches/{watch['id']}").json()
+    assert finished["completed"] and not finished["active"]
+    assert (await poller.poll_watch(watch["id"])).skipped == "watch paused"
+    assert fake.polls["FAKE-DUNE3"] == 2
+
+
+def test_changing_filters_restarts_a_finished_watch(client):
+    watch = create_watch(client)
+    client.post(f"/api/watches/{watch['id']}/poll")
+    changed = client.patch(f"/api/watches/{watch['id']}", json={"formats": ["4DX"]}).json()
+    assert changed["active"] and not changed["completed"]
+    assert changed["last_movie_status"] is None and changed["last_polled_at"] is None
+    paused = client.patch(f"/api/watches/{watch['id']}", json={"formats": ["IMAX"], "active": False}).json()
+    assert not paused["active"] and not paused["completed"]
+
+
+async def test_queued_watches_respect_new_source_backoff(client, fake, monkeypatch):
+    first_watch, second_watch = create_watch(client), create_watch(client)
+    entered, release = asyncio.Event(), asyncio.Event()
+    calls = 0
+
+    async def refused(spec):
+        nonlocal calls
+        calls += 1
+        entered.set()
+        await release.wait()
+        raise SourceError("HTTP 429", status_code=429, blocked=True)
+
+    monkeypatch.setattr(fake, "fetch_shows", refused)
+    poller = Poller()
+    first = asyncio.create_task(poller.poll_watch(first_watch["id"]))
+    await entered.wait()
+    second = asyncio.create_task(poller.poll_watch(second_watch["id"]))
+    await asyncio.sleep(0)  # allow the second check to queue behind the source lock
+    release.set()
+    one, two = await asyncio.gather(first, second)
+    assert not one.ok and two.skipped == "source is backing off"
+    assert calls == 1
+
+
+async def test_filter_edit_during_fetch_cannot_finish_with_stale_results(client, fake, monkeypatch):
+    watch = create_watch(client)
+    entered, release = asyncio.Event(), asyncio.Event()
+    fetch = fake.fetch_shows
+
+    async def delayed(spec):
+        entered.set()
+        await release.wait()
+        return await fetch(spec)
+
+    monkeypatch.setattr(fake, "fetch_shows", delayed)
+    poller = Poller()
+    pending = asyncio.create_task(poller.poll_watch(watch["id"]))
+    await entered.wait()
+    changed = client.patch(f"/api/watches/{watch['id']}", json={"formats": ["4DX"]}).json()
+    assert changed["active"]
+    release.set()
+    assert (await pending).skipped == "watch filters changed"
+    latest = client.get(f"/api/watches/{watch['id']}").json()
+    assert latest["active"] and not latest["completed"]
+    assert latest["last_movie_status"] is None and latest["latest_shows"] == []
+
+
+def test_fast_interval_is_reported_and_validated(client):
+    assert settings.poll_seconds == 15 and settings.poll_min_seconds == 15
+    watch = create_watch(client, poll_seconds=15)
+    assert watch["interval_seconds"] == 15
+    response = client.post("/api/watches", json={
+        "source": "fake", "city_code": "MUMBAI", "movie_query": "Dune", "poll_seconds": 1,
+    })
+    assert response.status_code == 422

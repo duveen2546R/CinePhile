@@ -13,7 +13,7 @@ def _build() -> dict[str, SourceAdapter]:
     from .district import DistrictAdapter
     from .fake import FakeAdapter
 
-    # District first: it answers the backend; BookMyShow currently refuses it.
+    # Keep District as the default for existing users.
     adapters: dict[str, SourceAdapter] = {
         "district": DistrictAdapter(min_interval=settings.source_min_interval_seconds),
         "bookmyshow": BookMyShowAdapter(min_interval=settings.source_min_interval_seconds),

@@ -88,9 +88,9 @@ export function Posters({
     <div className="posters">
       {watches.map((w, i) => {
         const title = w.movie_name || w.movie_query;
-        const st: Status = w.active ? watchStatus(w) : { text: "Paused", tone: "wait" };
+        const st: Status = w.active || w.completed ? watchStatus(w) : { text: "Paused", tone: "wait" };
         return (
-          <article key={w.id} className={`poster-card ${w.active ? "" : "paused"}`}>
+          <article key={w.id} className={`poster-card ${w.active || w.completed ? "" : "paused"}`}>
             <div className={`poster ${POSTERS[i % POSTERS.length]}`}>
               <span className="poster-city">{w.city_name || w.city_code}</span>
               <div
@@ -105,6 +105,7 @@ export function Posters({
             </div>
             <p className={`poster-status tone-${st.tone}`}>{st.text}</p>
             {st.detail && <p className="poster-detail">{st.detail}</p>}
+            {w.completed && <p className="poster-detail">Monitoring finished. No further automatic checks.</p>}
             <p className="poster-meta">
               {[
                 w.language || "Any language",
@@ -116,7 +117,7 @@ export function Posters({
             </p>
             {w.last_error && st.tone === "error" && <p className="error small">{w.last_error}</p>}
             <div className="text-actions">
-              <button
+              {!w.completed && <button
                 disabled={busy === w.id}
                 onClick={() =>
                   run(w.id, async () => {
@@ -126,9 +127,9 @@ export function Posters({
                 }
               >
                 {busy === w.id ? "Checking…" : "Check now"}
-              </button>
+              </button>}
               <button onClick={() => run(w.id, () => api.updateWatch(w.id, { active: !w.active }))}>
-                {w.active ? "Pause" : "Resume"}
+                {w.completed ? "Watch again" : w.active ? "Pause" : "Resume"}
               </button>
               <button
                 onClick={() => {
@@ -265,8 +266,9 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
           </p>
         )}
         {source === "bookmyshow" && (
-          <p className="hint warn source-note">
-            BookMyShow currently refuses requests from this app, so a BookMyShow watch won't alert you. Use District.
+          <p className="hint source-note">
+            BookMyShow checks available dates and language versions. Choose a movie and optionally narrow your
+            alerts to a theatre, format, language, or date.
           </p>
         )}
 
@@ -339,6 +341,7 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
             {error}
           </p>
         )}
+        <p className="hint">Monitoring stops once bookings matching your choices are confirmed open.</p>
         <button className="btn-black" disabled={saving}>
           {saving ? "Adding…" : "Start watching"}
         </button>

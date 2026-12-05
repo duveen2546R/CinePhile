@@ -33,8 +33,8 @@ class Settings(BaseSettings):
     alert_email_from_name: str = "Cinephile Alerts"
 
     # Polling
-    poll_seconds: int = 120  # default interval per watch
-    poll_min_seconds: int = 60  # floor, so a watch can never hammer a source
+    poll_seconds: int = 15  # target interval; requests still share the source throttle
+    poll_min_seconds: int = 15
     poll_jitter: float = 0.2  # +/- 20 % random jitter on every interval
     source_min_interval_seconds: float = 4.0  # at most one request every N s per source
     max_backoff_seconds: int = 1800  # 30 min cap on exponential backoff

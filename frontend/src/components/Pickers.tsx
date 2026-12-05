@@ -17,15 +17,21 @@ export function CityPicker({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const listId = useId();
+  const activeOptionRef = useRef<HTMLLIElement | null>(null);
   const selected = cities.find((c) => c.code === value);
 
   const matches = useMemo(() => {
     const q = (query ?? "").trim().toLowerCase();
-    if (!q) return cities.filter((c) => c.popular).slice(0, 18);
+    if (!q) return cities.filter((c) => c.popular);
     const starts = cities.filter((c) => c.name.toLowerCase().startsWith(q));
     const contains = cities.filter((c) => !c.name.toLowerCase().startsWith(q) && c.name.toLowerCase().includes(q));
-    return [...starts, ...contains].slice(0, 12);
+    return [...starts, ...contains];
   }, [cities, query]);
+  const activeIndex = Math.min(active, Math.max(0, matches.length - 1));
+
+  useEffect(() => {
+    if (open) activeOptionRef.current?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, open, matches]);
 
   const pick = (c: City) => {
     onChange(c.code);
@@ -41,10 +47,12 @@ export function CityPicker({
         aria-expanded={open}
         aria-controls={listId}
         aria-autocomplete="list"
+        aria-activedescendant={open && matches.length ? `${listId}-${activeIndex}` : undefined}
         value={query ?? selected?.name ?? ""}
         placeholder={cities.length ? `Search ${cities.length} cities` : "Loading cities…"}
         onFocus={(e) => {
           setOpen(true);
+          setActive(0);
           e.currentTarget.select();
         }}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
@@ -56,13 +64,15 @@ export function CityPicker({
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setActive((a) => Math.min(a + 1, matches.length - 1));
+            setOpen(true);
+            setActive(Math.min(activeIndex + 1, Math.max(0, matches.length - 1)));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
-            setActive((a) => Math.max(a - 1, 0));
-          } else if (e.key === "Enter" && open && matches[active]) {
+            setOpen(true);
+            setActive(Math.max(activeIndex - 1, 0));
+          } else if (e.key === "Enter" && open && matches[activeIndex]) {
             e.preventDefault();
-            pick(matches[active]);
+            pick(matches[activeIndex]);
           } else if (e.key === "Escape") {
             setQuery(null);
             setOpen(false);
@@ -71,12 +81,14 @@ export function CityPicker({
       />
       {open && matches.length > 0 && (
         <ul className="results" role="listbox" id={listId}>
-          {!query && <li className="results-head">Popular cities</li>}
+          {!query?.trim() && <li className="results-head" role="presentation">Popular cities</li>}
           {matches.map((c, i) => (
-            <li key={c.code} role="option" aria-selected={i === active}>
+            <li key={c.code} id={`${listId}-${i}`} role="option" aria-selected={i === activeIndex}
+                ref={i === activeIndex ? activeOptionRef : undefined}>
               <button
                 type="button"
-                className={i === active ? "active" : ""}
+                tabIndex={-1}
+                className={i === activeIndex ? "active" : ""}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(c)}
               >

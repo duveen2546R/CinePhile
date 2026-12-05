@@ -15,6 +15,7 @@ export type Watch = {
   date_to: string | null;
   poll_seconds: number | null;
   active: boolean;
+  completed: boolean;
   created_at: string;
   last_polled_at: string | null;
   last_movie_status: "bookable" | "open_at_theatre" | "likely_at_theatre" | "dates_open" | "not_open_yet" | "coming_soon" | "not_listed" | null;

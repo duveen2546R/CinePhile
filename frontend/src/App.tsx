@@ -123,7 +123,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
     watch: (w) =>
       setWatches((prev) =>
         prev.some((x) => x.id === w.id)
-          ? prev.map((x) => (x.id === w.id ? { ...x, ...w, next_poll_at: x.next_poll_at } : x))
+          ? prev.map((x) => (x.id === w.id ? { ...x, ...w, next_poll_at: w.active ? x.next_poll_at : null } : x))
           : [w, ...prev].sort((a, b) => b.id - a.id),
       ),
     source_health: () => refreshSources(),
@@ -145,7 +145,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
     onSignedOut();
   };
 
-  const open = watches.filter((w) => w.active && ["bookable", "open_at_theatre", "likely_at_theatre"].includes(w.last_movie_status ?? "")).length;
+  const open = watches.filter((w) => w.completed || (w.active && ["bookable", "open_at_theatre", "likely_at_theatre"].includes(w.last_movie_status ?? ""))).length;
   const freshCount = events.filter((e) => fresh.has(e.id)).length;
   const emailOff = settings && !settings.email_configured;
   const failedEmails = notifications.slice(0, 5).filter((n) => n.status === "failed").length;
@@ -235,7 +235,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
                     ? "Nothing watched yet."
                     : `${watches.length} watch${watches.length === 1 ? "" : "es"}` +
                       (open ? `, ${open} open now` : ", none open yet") +
-                      ". Checked every couple of minutes."}
+                      ". Monitoring stops when matching bookings open."}
                 </p>
               </div>
               <button className="btn-black" onClick={openAdd}>

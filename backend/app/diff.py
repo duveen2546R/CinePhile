@@ -93,6 +93,17 @@ def _narrowed(spec: WatchSpec) -> bool:
     return bool(spec.venue_ids or spec.formats or spec.language)
 
 
+def bookings_confirmed(spec: WatchSpec, status: str | None) -> bool:
+    """Only finish a watch when its requested booking is confirmed open.
+
+    District's theatre-date evidence doesn't establish a language or format, and
+    its 'likely' evidence never establishes the movie. Keep checking those cases.
+    """
+    return (status == SHOWS_FOUND
+            or (status == OPEN_AT_THEATRE and not spec.formats and not spec.language)
+            or (status == DATES_OPEN and not _narrowed(spec)))
+
+
 def theatre_dates(spec: WatchSpec, city_dates, venue_dates) -> set[date]:
     """Your dates that are on sale at one of your theatres, for this movie."""
     if not spec.venue_ids or not venue_dates:

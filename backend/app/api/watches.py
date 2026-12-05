@@ -6,7 +6,7 @@ from ..auth import current_user
 from ..db import get_session
 from ..models import Snapshot, User, Watch
 from ..schemas import FILTER_FIELDS, WatchCreate, WatchUpdate
-from ..scheduler import interval_for, poller
+from ..scheduler import interval_for, poller, watch_completed
 from ..sources import adapters
 
 router = APIRouter(prefix="/watches", tags=["watches"])
@@ -24,6 +24,7 @@ def _out(w: Watch) -> dict:
     nxt = poller.next_run(w.id) if w.active else None
     d["next_poll_at"] = nxt.isoformat() if nxt else None
     d["interval_seconds"] = interval_for(w)
+    d["completed"] = watch_completed(w)
     return d
 
 
@@ -71,6 +72,11 @@ def update_watch(watch_id: int, body: WatchUpdate, s: Session = Depends(get_sess
     if rebaseline:
         s.execute(delete(Snapshot).where(Snapshot.watch_id == watch_id))
         w.last_polled_at = None
+        w.last_movie_status = None
+        w.last_show_count = None
+        w.last_error = None
+        if "active" not in changes:
+            w.active = True
     s.add(w)
     s.commit()
     s.refresh(w)
