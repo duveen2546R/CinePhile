@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
+  bookingsConfirmed,
   AppSettings,
   NotificationLog,
   setUnauthorizedHandler,
@@ -145,7 +146,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
     onSignedOut();
   };
 
-  const open = watches.filter((w) => w.completed || (w.active && ["bookable", "open_at_theatre", "likely_at_theatre"].includes(w.last_movie_status ?? ""))).length;
+  const open = watches.filter((w) => (w.completed || w.active) && bookingsConfirmed(w)).length;
   const freshCount = events.filter((e) => fresh.has(e.id)).length;
   const emailOff = settings && !settings.email_configured;
   const failedEmails = notifications.slice(0, 5).filter((n) => n.status === "failed").length;

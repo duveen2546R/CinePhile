@@ -13,7 +13,7 @@ os.environ["RENDER_EXTERNAL_URL"] = ""
 for _k in ("POLL_SECONDS", "POLL_MIN_SECONDS", "POLL_JITTER", "SOURCE_MIN_INTERVAL_SECONDS",
            "MAX_BACKOFF_SECONDS", "FAILURES_BEFORE_DEGRADED", "SESSION_DAYS", "APP_URL"):
     os.environ.pop(_k, None)
-os.environ["RESEND_API_KEY"] = ""
+os.environ["BREVO_API_KEY"] = ""
 os.environ["ENABLE_FAKE_SOURCE"] = "true"
 
 import pytest  # noqa: E402

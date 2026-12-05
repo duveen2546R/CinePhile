@@ -33,12 +33,16 @@ function watchStatus(w: Watch): Status {
     case "bookable":
       return { text: `Booking open${forDates}`, detail: `${n} matching show${n === 1 ? "" : "s"}`, tone: "open" };
     case "open_at_theatre":
+      if (w.formats.length || w.language) return {
+        text: `Awaiting show details${forDates}`,
+        detail: "Movie listed at your theatre. Still checking for your selected language and format.", tone: "wait",
+      };
       return { text: `Booking open${forDates}`, detail: "At your theatre. Show times aren't listed yet.", tone: "open" };
     case "likely_at_theatre":
       return {
-        text: `Probably open${forDates}`,
-        detail: "Your theatre opened this date, but District doesn't say for which movie yet.",
-        tone: "maybe",
+        text: `Awaiting movie confirmation${forDates}`,
+        detail: "Your theatre lists this date, but hasn't identified this movie. We'll keep checking.",
+        tone: "wait",
       };
     case "dates_open":
       return narrowed

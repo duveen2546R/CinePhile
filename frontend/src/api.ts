@@ -25,6 +25,13 @@ export type Watch = {
   interval_seconds?: number;
 };
 
+/** Keep the open count consistent with the backend's completion rules. */
+export function bookingsConfirmed(w: Watch): boolean {
+  return w.last_movie_status === "bookable"
+    || (w.last_movie_status === "open_at_theatre" && !w.formats.length && !w.language)
+    || (w.last_movie_status === "dates_open" && !w.venue_ids.length && !w.formats.length && !w.language);
+}
+
 export type ShowEvent = {
   id: number;
   watch_id: number | null;
@@ -77,6 +84,7 @@ export type NotificationLog = {
 };
 export type AppSettings = {
   email_configured: boolean;
+  email_provider: string;
   alert_email_to: string | null;
   poll_seconds: number;
   poll_min_seconds: number;

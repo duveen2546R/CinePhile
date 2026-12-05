@@ -20,14 +20,14 @@ export function ShowRows({ events, freshIds }: { events: ShowEvent[]; freshIds: 
         return (
           <li key={e.id} className={`row ${freshIds.has(e.id) ? "fresh" : ""}`}>
             <p className="row-kind">
-              {opened ? (e.confidence === "likely" ? "Probably open" : "Bookings open") : e.format}
+              {opened ? (e.confidence === "likely" ? "Unconfirmed theatre activity" : "Bookings open") : e.format}
             </p>
             <div className="row-main">
               <Slab as="h3">{e.movie_name}</Slab>
               <p className="row-line">
                 {opened
                   ? e.confidence === "likely"
-                    ? "Your theatre opened this date. District doesn't say which movie yet, so check before booking."
+                    ? "This earlier notice did not confirm the movie. Check its watch for the latest booking status."
                     : `Tickets are on sale in ${e.city_code}${e.show_datetime ? " for this date" : ""}.`
                   : `${e.venue_name}${e.language ? `, ${e.language}` : ""}`}
               </p>
@@ -37,7 +37,7 @@ export function ShowRows({ events, freshIds }: { events: ShowEvent[]; freshIds: 
                   <>
                     {" "}
                     <a href={e.booking_url} target="_blank" rel="noreferrer">
-                      Book tickets
+                      {e.confidence === "likely" ? "Check listing" : "Book tickets"}
                     </a>
                   </>
                 )}

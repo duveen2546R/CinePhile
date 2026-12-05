@@ -289,6 +289,11 @@ class Poller:
 
             for d in detected:
                 key = f"u{user_id}|{d.dedupe_key}"
+                if d.kind == "booking_opened" and d.confidence == "confirmed":
+                    legacy = s.exec(select(ShowEvent).where(ShowEvent.dedupe_key == key)).first()
+                    if legacy is not None and legacy.confidence == "likely":
+                        # An old tentative notice must not consume the real alert.
+                        key += "|confirmed"
                 if s.exec(select(ShowEvent.id).where(ShowEvent.dedupe_key == key)).first():
                     continue
                 sh = d.show
