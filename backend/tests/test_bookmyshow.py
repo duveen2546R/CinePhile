@@ -212,7 +212,10 @@ async def test_cities_movies_and_theatres_use_real_slugs_and_cache():
 async def test_fallback_cities_keep_valid_slugs_and_retry_later():
     a = _adapter(lambda req: httpx.Response(403))
     try:
-        assert (await a.list_cities())[0].popular
+        cities = await a.list_cities()
+        assert len(cities) >= 2000 and cities[0].popular
+        assert len({c.code for c in cities}) == len(cities)
+        assert any(c.code == "TIRU" and c.name == "Tirupati" for c in cities)
         assert a._slug("BANG") == "bengaluru"
         assert a._slug("NCR") == "national-capital-region-ncr"
     finally:
@@ -295,6 +298,56 @@ async def test_http_transport_handles_decoded_body_cookies_and_errors(monkeypatc
         with pytest.raises(httpx.RequestError):
             await client.get("https://in.bookmyshow.com/test")
     assert session.closed
+
+
+async def test_proxy_is_applied_to_browser_session_without_leaking_credentials(monkeypatch):
+    from curl_cffi.requests import RequestsError
+    from app.sources import bookmyshow_http
+
+    proxy = "http://test-user:secret-password@proxy.example:7000"
+    options = []
+
+    class Session:
+        def __init__(self, **kwargs):
+            options.append(kwargs)
+
+        async def request(self, *args, **kwargs):
+            raise RequestsError(f"Failed to connect to {proxy}")
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(bookmyshow_http, "AsyncSession", Session)
+    async with httpx.AsyncClient(transport=bookmyshow_http.BookMyShowTransport(proxy)) as client:
+        with pytest.raises(httpx.RequestError) as error:
+            await client.get("https://in.bookmyshow.com/test")
+        assert options[0]["proxy"] == proxy
+        assert "secret-password" not in str(error.value) and "test-user" not in str(error.value)
+
+
+@pytest.mark.parametrize("proxy", ["not-a-url", "file:///tmp/test", "http://", "http://proxy.example:bad"])
+def test_invalid_proxy_settings_fail_without_echoing_the_url(proxy):
+    from app.sources.bookmyshow_http import BookMyShowTransport
+    with pytest.raises(ValueError, match="BOOKMYSHOW_PROXY_URL") as error:
+        BookMyShowTransport(proxy)
+    assert proxy not in str(error.value)
+
+
+async def test_adapter_proxy_failure_has_actionable_safe_error():
+    proxy = "http://test-user:secret-password@proxy.example:7000"
+
+    def failed(request):
+        raise httpx.ConnectError(f"Could not connect using {proxy}", request=request)
+
+    client = httpx.AsyncClient(base_url="https://in.bookmyshow.com", transport=httpx.MockTransport(failed))
+    adapter = BookMyShowAdapter(min_interval=0, client=client, proxy_url=proxy)
+    try:
+        with pytest.raises(SourceError) as error:
+            await adapter.list_movies("MUMBAI")
+        assert "BOOKMYSHOW_PROXY_URL" in str(error.value)
+        assert "secret-password" not in str(error.value)
+    finally:
+        await adapter.aclose()
 
 
 def test_bookmyshow_watch_sends_filtered_alert_once(fake, sender):

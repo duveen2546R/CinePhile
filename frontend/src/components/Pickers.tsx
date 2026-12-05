@@ -214,24 +214,28 @@ export function MoviePicker({
   const listId = useId();
   const inputId = useId();
   const innerRef = useRef<HTMLInputElement | null>(null);
+  const loadVersion = useRef(0);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
   const load = useCallback(
     (refresh: boolean) => {
       if (!city) return;
+      const version = ++loadVersion.current;
       setLoading(true);
       setError(null);
       api
         .movieList(source, city, refresh)
         .then((r) => {
+          if (version !== loadVersion.current) return;
           setMovies(r.movies);
           setUpdatedAt(r.updated_at);
         })
         .catch((e: Error) => {
+          if (version !== loadVersion.current) return;
           setMovies([]);
           setError(e.message);
         })
-        .finally(() => setLoading(false));
+        .finally(() => version === loadVersion.current && setLoading(false));
     },
     [source, city],
   );
@@ -239,11 +243,15 @@ export function MoviePicker({
   // Load on city/site change, then every 10 minutes and whenever the tab comes back into view.
   useEffect(() => {
     setMovies([]);
+    setError(null);
+    setLoading(false);
+    setQuery(null);
     load(false);
     const t = setInterval(() => load(false), REFRESH_MS);
     const onVisible = () => document.visibilityState === "visible" && load(false);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      loadVersion.current += 1;
       clearInterval(t);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -377,7 +385,10 @@ export function MoviePicker({
         <span className="hint">No movie matches "{query}". You can also paste the movie's link.</span>
       )}
       {error ? (
-        <span className="hint warn">Couldn't load movies: {error}. Paste the movie's link instead.</span>
+        <span className="hint warn">
+          Couldn't load movies: {error}
+          {source !== "bookmyshow" && ". Paste the movie's link instead."}
+        </span>
       ) : (
         <span className="hint">
           {value ? `Watching ${value.name} (${value.id}). ` : ""}

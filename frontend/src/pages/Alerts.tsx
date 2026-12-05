@@ -53,11 +53,11 @@ export function Alerts({
         <h3 className="sub">Email</h3>
         {settings?.email_configured ? (
           <p className="lead">
-            Alerts go to <strong>{settings.alert_email_to}</strong>.
+            Alerts go to <strong>{settings.alert_email_to}</strong> via {settings.email_provider}.
           </p>
         ) : (
           <p className="lead warn">
-            Email isn't set up on this server yet, so alerts only show here. Add <code>RESEND_API_KEY</code> and{" "}
+            Email isn't set up on this server yet, so alerts only show here. Add <code>BREVO_API_KEY</code> and a verified{" "}
             <code>ALERT_EMAIL_FROM</code> to <code>.env</code> and restart the backend.
           </p>
         )}
@@ -83,10 +83,10 @@ export function Alerts({
                 <span className="log-kind">{KIND[n.kind] ?? n.kind}</span>
                 <span className="log-subject">{n.subject}</span>
                 <span className="log-status">
-                  {n.status === "sent" ? "Sent" : n.status === "skipped" ? "Not sent, email is off" : "Failed"},{" "}
+                  {n.status === "sent" ? "Accepted by email provider" : n.status === "skipped" ? "Not sent, email is off" : "Failed"},{" "}
                   {fmtAgo(n.sent_at)}
                 </span>
-                {n.status === "failed" && n.error && <span className="error small">{n.error}</span>}
+                {n.status !== "sent" && n.error && <span className="error small">{n.error}</span>}
               </li>
             ))}
           </ul>

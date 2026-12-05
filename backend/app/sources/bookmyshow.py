@@ -30,6 +30,7 @@ import re
 import time
 from datetime import date, datetime
 from html import unescape
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urljoin
 
@@ -59,18 +60,9 @@ VENUES_TTL = 21600
 
 AVAILABILITY = {"3": "available", "2": "filling fast", "1": "almost full", "0": "sold out"}
 
-FALLBACK_CITIES = [
-    City("MUMBAI", "Mumbai"), City("NCR", "Delhi-NCR"), City("BANG", "Bengaluru"),
-    City("HYD", "Hyderabad"), City("CHEN", "Chennai"), City("PUNE", "Pune"),
-    City("KOLK", "Kolkata"), City("AHD", "Ahmedabad"), City("KOCH", "Kochi"),
-    City("CHD", "Chandigarh"),
-]
-FALLBACK_CITIES = [City(c.code, c.name, popular=True) for c in FALLBACK_CITIES]
-FALLBACK_SLUGS = dict(zip(
-    [c.code for c in FALLBACK_CITIES],
-    ["mumbai", "national-capital-region-ncr", "bengaluru", "hyderabad", "chennai",
-     "pune", "kolkata", "ahmedabad", "kochi", "chandigarh"],
-))
+_CITY_DIRECTORY = json.loads((Path(__file__).parent / "data" / "bookmyshow_cities.json").read_text())
+FALLBACK_CITIES = [City(c["code"], c["name"], c["popular"]) for c in _CITY_DIRECTORY["cities"]]
+FALLBACK_SLUGS = {c["code"]: c["slug"] for c in _CITY_DIRECTORY["cities"]}
 
 MOVIE_LINK_RE = re.compile(r"/movies/([a-z0-9-]+)/([a-z0-9-]+)/(ET\d{8})")
 
@@ -305,11 +297,13 @@ class BookMyShowAdapter:
     name = "bookmyshow"
     label = "BookMyShow"
 
-    def __init__(self, min_interval: float = 4.0, client: httpx.AsyncClient | None = None):
+    def __init__(self, min_interval: float = 4.0, client: httpx.AsyncClient | None = None,
+                 proxy_url: str | None = None):
         self.throttle = Throttle(min_interval)
+        self.via_proxy = bool(proxy_url and proxy_url.strip())
         self.client = client or httpx.AsyncClient(
             base_url=BASE_URL,
-            transport=BookMyShowTransport(),
+            transport=BookMyShowTransport(proxy_url=proxy_url),
             timeout=httpx.Timeout(20.0, connect=10.0),
             follow_redirects=True,
             headers={
@@ -347,6 +341,8 @@ class BookMyShowAdapter:
             try:
                 r = await self.client.get(path, params=params, headers=headers)
             except httpx.HTTPError as e:
+                if self.via_proxy:
+                    raise SourceError("BookMyShow proxy connection failed. Check BOOKMYSHOW_PROXY_URL and the proxy service.") from None
                 raise SourceError(f"network error: {e.__class__.__name__}: {e}") from e
         ctype = r.headers.get("content-type", "")
         challenge = any(marker in r.text.lower() for marker in
@@ -355,7 +351,9 @@ class BookMyShowAdapter:
             retry = r.headers.get("retry-after")
             raise SourceError(
                 f"BookMyShow refused the request (HTTP {r.status_code}"
-                f"{', Cloudflare' if 'cloudflare' in r.headers.get('server', '') else ''})",
+                f"{', Cloudflare' if 'cloudflare' in r.headers.get('server', '') else ''}). "
+                "This server cannot access BookMyShow. On Render, configure a working BOOKMYSHOW_PROXY_URL "
+                "or use a network BookMyShow accepts. Movie links alone will not restore alerts.",
                 status_code=r.status_code,
                 blocked=True,
                 retry_after=float(retry) if retry and retry.isdigit() else None,

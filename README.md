@@ -4,13 +4,13 @@ Get an email the moment tickets open for a movie in an Indian city. You can narr
 it to particular theatres, formats (IMAX, 4DX, Dolby, ScreenX…), a language, and a
 date range.
 
-React (Vite + TypeScript) frontend, FastAPI backend, Supabase Postgres, Resend for email.
+React (Vite + TypeScript) frontend, FastAPI backend, Supabase Postgres, Brevo for email.
 
 ## Quick start
 
 ```bash
 make install            # Python venv + npm packages
-cp .env.example .env    # then fill in DATABASE_URL (Supabase) and the Resend settings
+cp .env.example .env    # then fill in DATABASE_URL (Supabase) and the Brevo settings
 make db-schema          # create the tables in Supabase (safe to re-run)
 make dev                # backend on :8000, UI on http://localhost:5173
 ```
@@ -75,21 +75,53 @@ Each person sees only their own watches, alerts and live feed.
 If you ran an older version with SQLite, delete `backend/cinephile.db` before starting.
 The backend tells you if you need to.
 
-### Email (Resend)
+### Email (Brevo)
 
-1. Create an account at resend.com and an API key (Resend → API Keys, "Sending access").
-2. Verify a domain you own (Resend → Domains → add the DNS records it shows).
-3. Set `RESEND_API_KEY` and `ALERT_EMAIL_FROM` (an address on that domain, e.g.
-   `alerts@yourdomain.com`) in `.env` and in Render. `ALERT_EMAIL_TO` is optional: an
-   admin address that also gets "site not responding" warnings.
-4. Sign in and click **Send test email** under Alerts.
+1. Create a [Brevo account](https://app.brevo.com) and complete any account or
+   transactional email activation requested under **Transactional → Email**.
+   If sending is disabled, open a support ticket asking Brevo to activate the
+   transactional platform. Explain that Cinephile sends welcome emails and
+   movie-booking alerts requested by registered users. An API key and verified
+   sender alone do not activate transactional sending. See
+   [Brevo's activation troubleshooting guide](https://help.brevo.com/hc/en-us/articles/115000188150-Troubleshooting-Issues-with-Brevo-SMTP).
+2. Open **SMTP & API → API keys → Generate a new API key**, name it `Cinephile`,
+   and copy the key. Use an **API key**, not an SMTP key. Brevo only displays the
+   key once. See [Brevo's API key guide](https://developers.brevo.com/docs/api-key-authentication).
+3. Open **Settings → Senders, Domains, IPs → Senders → Add a sender**. Enter
+   `Cinephile Alerts` and the email address you want to send from. Complete the
+   verification code sent to that inbox. For production delivery, authenticate
+   your own domain under **Domains** using the DNS records Brevo supplies.
+   See [Brevo's sender guide](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email).
+4. Set these values in the existing root `.env` (keep your other settings):
 
-Without a verified domain, Resend only delivers to your own Resend account address, using
-`ALERT_EMAIL_FROM=onboarding@resend.dev`. That's fine for trying it out, but other users
-won't get emails. Resend is called over HTTPS, so there's no IP allow-listing and Render's
-free plan can send. Free plan: 3,000 emails a month, 100 a day.
+   ```dotenv
+   BREVO_API_KEY=your_brevo_api_key
+   ALERT_EMAIL_FROM=your_verified_sender@example.com
+   ALERT_EMAIL_FROM_NAME=Cinephile Alerts
+   ```
 
-Without a key the app still works, and each email is logged as "Not sent, email is off".
+   `ALERT_EMAIL_FROM` must match a verified Brevo sender. The old Resend testing
+   address is not usable with Brevo. `ALERT_EMAIL_TO` is optional: it receives
+   admin warnings; ticket alerts go to each signed-in user's account address.
+5. Restart the backend with `make backend` (stop the running process first).
+   Sign in, open **Alerts**, and click **Send test email**. The log shows whether
+   Brevo accepted the request, or an explanation for a failure. Check the inbox
+   and spam folder, then **Brevo → Transactional → Logs** for delivery or bounce
+   events. API acceptance does not confirm inbox delivery.
+6. For Render, set `BREVO_API_KEY`, `ALERT_EMAIL_FROM`, and
+   `ALERT_EMAIL_FROM_NAME` in the service's **Environment** and redeploy. If Brevo
+   blocks an unknown server IP, authorize its outbound IP in **Security →
+   Authorized IPs**. See [Brevo's IP security guide](https://developers.brevo.com/docs/ip-security).
+
+The app sends through `POST https://api.brevo.com/v3/smtp/email` with the `api-key`
+header, preserves the existing HTML templates, and sends separately to each
+recipient. Transient network/server/rate-limit errors are retried; invalid keys,
+senders and inactive accounts fail with actionable messages. A successful response
+must contain Brevo's `messageId`. See the [transactional email API](https://developers.brevo.com/reference/send-transac-email).
+
+The Brevo Free plan currently includes 300 emails/day. Without a key or verified
+sender configuration, alerts remain visible on the website and emails are logged
+as "Not sent, email is off" with the reason shown.
 
 ## How it works
 
@@ -98,7 +130,7 @@ React ──REST──▶ FastAPI ──▶ SQLite
   ▲               │
   └── SSE ────────┤  APScheduler: one job per active watch (target every 15 s + up to 20 % jitter)
                   │  source adapter → snapshot → diff against last snapshot → new events
-                  └▶ Resend digest email + live push to the browser
+                  └▶ Brevo digest email + live push to the browser
 ```
 
 * **Polling, not push.** Active watches target a check every 15 seconds, with up to
@@ -132,7 +164,7 @@ React ──REST──▶ FastAPI ──▶ SQLite
 
 ## Ticketing sites
 
-### BookMyShow: working
+### BookMyShow: requires access from the hosting network
 
 `backend/app/sources/bookmyshow.py` reads the same JSON the in.bookmyshow.com website
 loads, mapped in December 2026:
@@ -152,7 +184,7 @@ updated backend requirements, then restart the backend. District remains the def
 
 The city directory is cached for 24 hours and includes popular-city flags and the
 site's actual URL slugs (for example, `BANG` maps to `bengaluru`). If it is temporarily
-unavailable, a small built-in city list is used and the directory is retried after
+unavailable, a bundled snapshot of all 2,071 cities is used and the directory is retried after
 5 minutes. Live verification on 5 December 2026 loaded 2,071 cities, 113 Mumbai
 theatres, 13 Tirupati theatres, and movie showtimes.
 
@@ -166,6 +198,46 @@ Access can vary by deployment network, so verify the source after deploying.
 
 The dropdown includes movies embedded in the public now-showing and upcoming pages.
 For a movie outside those initial listings, paste its BookMyShow link (or `ET…` code).
+
+**Render HTTP 403 / Cloudflare:** BookMyShow can reject Render's outbound IPs even
+when the same code succeeds from another network. This affects movies, theatres
+and show polling; pasting a movie link does not fix it. The bundled city directory
+keeps city search available, but does not supply live movie or show data.
+
+For a hosted connection, configure `BOOKMYSHOW_PROXY_URL` on the **CinePhile Python
+web service**, not the static frontend. Only BookMyShow traffic uses this proxy;
+District, the database and email keep their existing connections.
+
+1. Obtain an authenticated HTTP/HTTPS or SOCKS5 proxy from a provider you are
+   authorized to use. For this site, try an India endpoint with a sticky session
+   to retain the same exit IP across related requests. A provider's availability
+   or country selection does not guarantee BookMyShow access: test it first.
+2. In **Render → CinePhile → Environment**, add the provider's complete URL as a
+   secret value, in this format (substitute real dashboard credentials):
+
+   ```dotenv
+   BOOKMYSHOW_PROXY_URL=http://username:password@proxy-host:port
+   ```
+
+   URL-encode special characters in the username/password. Do not put credentials
+   in frontend variables or commit them. Leave the variable empty for direct access.
+3. Deploy the updated backend. Allow the normal source backoff to expire, or use
+   one manual check after the connection is restored.
+4. Verify cities, movies and theatres, then an actual watch. A useful diagnostic
+   from any host with the backend requirements and environment is:
+
+   ```bash
+   cd backend
+   .venv/bin/python scripts/check_bookmyshow.py --city TIRU --movie-id ET00439706
+   ```
+
+   The check explicitly probes the live city API so fallback data cannot produce
+   a false success. It sends no emails and changes no watches. On Render, use the
+   service's Python executable instead of `.venv/bin/python` if no venv is present.
+   A 403 through the proxy means BookMyShow still refuses that connection.
+
+No Mac or local relay is required for this hosted setup. A proxy can still be
+blocked or rate-limited; normal throttling and backoff remain enabled.
 
 ### District: working (the default)
 
@@ -222,7 +294,7 @@ Create a **Web Service** from the GitHub repo, with no deployment files needed:
 * The backend serves the built UI itself, so it's one service on one URL.
 * Keep `--workers 1`: the alert scheduler runs inside the process, so two workers would
   check every watch twice and send duplicate emails.
-* Environment variables: the same as `.env` (`DATABASE_URL`, `RESEND_API_KEY`,
+* Environment variables: the same as `.env` (`DATABASE_URL`, `BREVO_API_KEY`,
   `ALERT_EMAIL_FROM`), plus `APP_URL=https://<your-service>.onrender.com`,
   `COOKIE_SECURE=true` and `ENABLE_FAKE_SOURCE=false`. Never commit `.env`.
 * `backend/certs/prod-ca-2021.crt` must be committed; the Supabase connection is
@@ -256,7 +328,7 @@ backend/app/
   diff.py          filters + snapshot diff (pure functions)
   scheduler.py     polling, dedupe, backoff, source health
   sources/         base.py (contract), district.py, bookmyshow.py, fake.py
-  notify/          email.py (Resend + templates), bus.py (SSE pub/sub), service.py
+  notify/          email.py (Brevo + templates), bus.py (SSE pub/sub), service.py
   api/             auth, watches, events (+ /events/stream SSE), sources, settings
 backend/scripts/apply_schema.py   make db-schema / make db-check
 supabase/migrations/              the database schema (source of truth on Supabase)
