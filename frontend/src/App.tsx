@@ -296,7 +296,6 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
               settings={settings}
               notifications={notifications}
               sources={sources}
-              onNotification={(n) => setNotifications((prev) => [n, ...prev.filter((x) => x.id !== n.id)])}
             />
           </section>
         )}

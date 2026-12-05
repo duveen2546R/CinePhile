@@ -167,9 +167,6 @@ export const api = {
   venues: (source: string, city: string) => req<Venue[]>(`/sources/${source}/venues?${q({ city })}`),
   settings: () => req<AppSettings>("/settings"),
   notifications: () => req<NotificationLog[]>("/notifications?limit=20"),
-  testEmail: () => req<NotificationLog>("/notifications/test", { method: "POST" }),
-  fakeRelease: (format: string) =>
-    req<unknown>(`/sources/fake/release?${q({ format })}`, { method: "POST" }),
 };
 
 type StreamHandlers = {

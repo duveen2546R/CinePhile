@@ -104,7 +104,7 @@ The backend tells you if you need to.
    address is not usable with Brevo. `ALERT_EMAIL_TO` is optional: it receives
    admin warnings; ticket alerts go to each signed-in user's account address.
 5. Restart the backend with `make backend` (stop the running process first).
-   Sign in, open **Alerts**, and click **Send test email**. The log shows whether
+   Sign in and open **Alerts** to review email history. The log shows whether
    Brevo accepted the request, or an explanation for a failure. Check the inbox
    and spam folder, then **Brevo → Transactional → Logs** for delivery or bounce
    events. API acceptance does not confirm inbox delivery.
@@ -158,9 +158,9 @@ React ──REST──▶ FastAPI ──▶ SQLite
 
 ### Demo source
 
-`ENABLE_FAKE_SOURCE=true` adds a "Demo source (no real site)" option. Watch
-*Dune: Part Three* with the IMAX filter, wait for its first check, then click
-**Release a demo IMAX show** to see an alert end to end.
+`ENABLE_FAKE_SOURCE=true` adds a "Demo source (no real site)" option for development.
+Demo releases can be triggered through `POST /api/sources/fake/release`.
+Test email and demo-release controls are not shown on the Alerts page.
 
 ## Ticketing sites
 

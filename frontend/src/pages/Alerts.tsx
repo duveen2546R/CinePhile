@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { api, AppSettings, fmtAgo, NotificationLog, Source } from "../api";
+import { AppSettings, fmtAgo, NotificationLog, Source } from "../api";
 
 const KIND: Record<string, string> = {
   digest: "Ticket alert",
@@ -36,16 +35,11 @@ export function Alerts({
   settings,
   notifications,
   sources,
-  onNotification,
 }: {
   settings: AppSettings | null;
   notifications: NotificationLog[];
   sources: Source[];
-  onNotification: (n: NotificationLog) => void;
 }) {
-  const [sending, setSending] = useState(false);
-  const [demoMsg, setDemoMsg] = useState<string | null>(null);
-  const hasDemo = sources.some((s) => s.name === "fake");
 
   return (
     <div className="alerts">
@@ -61,20 +55,6 @@ export function Alerts({
             <code>ALERT_EMAIL_FROM</code> to <code>.env</code> and restart the backend.
           </p>
         )}
-        <button
-          className="btn-black small"
-          disabled={sending}
-          onClick={async () => {
-            setSending(true);
-            try {
-              onNotification(await api.testEmail());
-            } finally {
-              setSending(false);
-            }
-          }}
-        >
-          {sending ? "Sending…" : "Send test email"}
-        </button>
 
         {notifications.length > 0 && (
           <ul className="log">
@@ -105,24 +85,6 @@ export function Alerts({
           </p>
         )}
 
-        {hasDemo && (
-          <div className="demo">
-            <h3 className="sub">Try it without a real site</h3>
-            <p className="muted small">
-              Add a watch for Dune: Part Three on the demo source, wait for its first check, then release a show.
-            </p>
-            <button
-              className="link-btn"
-              onClick={async () => {
-                await api.fakeRelease("IMAX 2D");
-                setDemoMsg("Released. It shows up on that watch's next check, or press Check now.");
-              }}
-            >
-              Release a demo IMAX show
-            </button>
-            {demoMsg && <p className="hint">{demoMsg}</p>}
-          </div>
-        )}
       </div>
     </div>
   );
