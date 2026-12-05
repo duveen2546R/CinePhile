@@ -336,15 +336,23 @@ class DistrictAdapter:
         if spec.venue_ids and snap.movie_status == BOOKABLE:
             # District's movie page only has times for the first date. Each watched theatre's
             # own page lists every date on sale there, which shows when your date opens.
-            snap.venue_open_dates = {}
+            snap.venue_open_dates, snap.venue_likely_dates = {}, {}
             content_id = movie_id.removeprefix("MV")
-            # "plays this movie": listed on the theatre page (movies showing today), or the
-            # theatre has shows of it on the first open date (covers advance bookings)
+            # "plays this movie" (confirmed): listed on the theatre page (movies showing today),
+            # or the theatre has shows of it on the first open date (covers advance bookings).
             showing_at = {s.venue_id for s in snap.shows}
+            first_open = min(snap.open_dates) if snap.open_dates else None
             for vid in spec.venue_ids[:MAX_THEATRE_PAGES]:
                 dates, movies = await self._cinema(vid)
                 if content_id in movies or vid in showing_at:
                     snap.venue_open_dates[vid] = sorted(dates)
+                elif first_open:
+                    # The movie page only shows one language version, so a theatre screening
+                    # another (Telugu, Hindi…) never appears there. Its dates from the movie's
+                    # first open date on are very likely this movie.
+                    likely = sorted(d for d in dates if d >= first_open)
+                    if likely:
+                        snap.venue_likely_dates[vid] = likely
         return snap
 
     async def _cinema(self, cinema_id: str) -> tuple[set, set[str]]:

@@ -4,6 +4,15 @@ from pathlib import Path
 # Tests never touch real services: no scheduler thread, no real email, no real .env values.
 os.environ["SCHEDULER_ENABLED"] = "false"
 os.environ["DATABASE_URL"] = ""  # never your real Supabase database (see TEST_DATABASE_URL below)
+# Your .env is for running the app; tests must not depend on it.
+os.environ["COOKIE_SECURE"] = "false"  # the test client talks plain http
+os.environ["ALERT_EMAIL_FROM"] = ""
+os.environ["ALERT_EMAIL_TO"] = ""
+os.environ["KEEPALIVE_URL"] = ""
+os.environ["RENDER_EXTERNAL_URL"] = ""
+for _k in ("POLL_SECONDS", "POLL_MIN_SECONDS", "POLL_JITTER", "SOURCE_MIN_INTERVAL_SECONDS",
+           "MAX_BACKOFF_SECONDS", "FAILURES_BEFORE_DEGRADED", "SESSION_DAYS", "APP_URL"):
+    os.environ.pop(_k, None)
 os.environ["BREVO_API_KEY"] = ""
 os.environ["ENABLE_FAKE_SOURCE"] = "true"
 

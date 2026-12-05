@@ -76,12 +76,12 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [notifications, setNotifications] = useState<NotificationLog[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [compact, setCompact] = useState(false);
+  const [view, setView] = useState<View>(() => viewFromHash());
+  const [adding, setAdding] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(welcome);
   const [desktopAlerts, setDesktopAlerts] = useState(
     typeof Notification !== "undefined" && Notification.permission === "granted",
   );
-  const heroRef = useRef<HTMLElement>(null);
-  const addRef = useRef<HTMLElement>(null);
   const movieInput = useRef<HTMLInputElement>(null);
 
   const refreshSources = useCallback(() => api.sources().then(setSources).catch(() => {}), []);
@@ -98,13 +98,11 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
       .catch((err: Error) => setLoadError(err.message));
   }, []);
 
-  // Swap the giant wordmark for the compact bar once it scrolls away.
+  // Tabs follow the URL hash, so Back works and a tab can be bookmarked.
   useEffect(() => {
-    const el = heroRef.current;
-    if (!el) return;
-    const io = new IntersectionObserver(([entry]) => setCompact(!entry.isIntersecting), { threshold: 0 });
-    io.observe(el);
-    return () => io.disconnect();
+    const onHash = () => setView(viewFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
   useEffect(() => {
@@ -132,9 +130,14 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
     notification: (n) => setNotifications((prev) => [n, ...prev.filter((x) => x.id !== n.id)]),
   });
 
-  const goAdd = () => {
-    addRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    setTimeout(() => movieInput.current?.focus({ preventScroll: true }), 400);
+  const go = (v: View) => {
+    if (v !== view) history.pushState(null, "", `#${v}`);
+    setView(v);
+    window.scrollTo({ top: 0 });
+  };
+  const openAdd = () => {
+    setAdding(true);
+    setTimeout(() => movieInput.current?.focus(), 250);
   };
 
   const signOut = async () => {
@@ -142,133 +145,199 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
     onSignedOut();
   };
 
-  const nav = (
-    <nav className="nav" aria-label="Main">
-      <a href="#watches">Your watches</a>
-      <a href="#shows">New shows</a>
-      <a href="#theatres">Theatres</a>
-      <a href="#alerts">Alerts</a>
-      <button className="nav-link" onClick={signOut}>
-        Sign out
-      </button>
-      <button className="btn-black" onClick={goAdd}>
-        Add a watch
-      </button>
-    </nav>
-  );
-
+  const open = watches.filter((w) => w.active && ["bookable", "open_at_theatre", "likely_at_theatre"].includes(w.last_movie_status ?? "")).length;
+  const freshCount = events.filter((e) => fresh.has(e.id)).length;
+  const emailOff = settings && !settings.email_configured;
+  const failedEmails = notifications.slice(0, 5).filter((n) => n.status === "failed").length;
   const first = user.name.split(" ")[0];
 
-  return (
-    <div className="page">
-      <div className="band">
-        <span className={`live ${connected ? "on" : ""}`}>{connected ? "Live" : "Reconnecting…"}</span>
-        <span className="who">Signed in as {user.email}</span>
-      </div>
+  const tabs: { id: View; label: string; badge?: number | string }[] = [
+    { id: "watches", label: "Watches", badge: watches.length || undefined },
+    { id: "shows", label: "New shows", badge: freshCount || undefined },
+    { id: "theatres", label: "Theatres" },
+    { id: "alerts", label: "Alerts", badge: emailOff || failedEmails ? "!" : undefined },
+  ];
 
-      <div className={`bar ${compact ? "show" : ""}`} inert={!compact}>
-        <div className="wrap bar-inner">
-          <a href="#top" className="bar-mark">
+  return (
+    <div className="page home">
+      <header className="topbar">
+        <div className="wrap topbar-inner">
+          <a href="#watches" className="topbar-mark" onClick={(e) => { e.preventDefault(); go("watches"); }}>
             <Wordmark />
           </a>
-          {nav}
-        </div>
-      </div>
-
-      <div className="wrap" id="top">
-        <header className="hero" ref={heroRef}>
-          <Wordmark />
-          {nav}
-        </header>
-
-        <section className="intro">
-          <p className="statement">
-            {welcome ? (
-              <>
-                <strong>WELCOME, {first.toUpperCase()}.</strong> Your account is ready.
-                {settings?.email_configured ? ` A welcome email is on its way to ${user.email}.` : ""}
-              </>
-            ) : (
-              <>
-                <strong>TICKETS GO ON SALE WITHOUT WARNING.</strong> Cinephile gives you one.
-              </>
-            )}
-          </p>
-          <p className="statement">
-            Pick a movie, your city and the formats you love. We check every couple of minutes and email you the
-            moment a matching show opens.
-          </p>
-          <p>
-            {typeof Notification !== "undefined" && !desktopAlerts ? (
-              <button
-                className="link-btn"
-                onClick={() => Notification.requestPermission().then((p) => setDesktopAlerts(p === "granted"))}
+          <nav className="tabs-nav" aria-label="Sections">
+            {tabs.map((t) => (
+              <a
+                key={t.id}
+                href={`#${t.id}`}
+                aria-current={view === t.id ? "page" : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  go(t.id);
+                }}
               >
-                Also alert me on this computer
-              </button>
-            ) : (
-              <a className="link-btn" href="#shows">
-                See new shows
+                {t.label}
+                {t.badge !== undefined && <span className="badge">{t.badge}</span>}
               </a>
-            )}
-          </p>
-        </section>
+            ))}
+          </nav>
+          <div className="topbar-right">
+            <span className={`live ${connected ? "on" : ""}`} title={connected ? "Live updates on" : "Reconnecting…"} />
+            <details className="account">
+              <summary aria-label="Account">{first.charAt(0).toUpperCase()}</summary>
+              <div className="account-menu">
+                <p className="account-name">{user.name}</p>
+                <p className="account-email">{user.email}</p>
+                {typeof Notification !== "undefined" && !desktopAlerts && (
+                  <button
+                    onClick={() => Notification.requestPermission().then((p) => setDesktopAlerts(p === "granted"))}
+                  >
+                    Alert me on this computer
+                  </button>
+                )}
+                <button onClick={signOut}>Sign out</button>
+              </div>
+            </details>
+          </div>
+        </div>
+      </header>
 
+      <main className="wrap home-main">
         {loadError && (
-          <p className="error banner">
-            Can't reach the backend ({loadError}). Start it with <code>make backend</code>.
-          </p>
+          <p className="error banner">Can't reach the server ({loadError}). Try again in a moment.</p>
+        )}
+        {showWelcome && (
+          <div className="notice">
+            <p>
+              <strong>Welcome, {first}.</strong> Add a watch and we'll email you the moment tickets open.
+            </p>
+            <button className="notice-close" aria-label="Dismiss" onClick={() => setShowWelcome(false)}>
+              ×
+            </button>
+          </div>
+        )}
+        {emailOff && view !== "alerts" && (
+          <div className="notice warn">
+            <p>Email alerts are off on this server, so alerts only show here.</p>
+            <button className="inline-link" onClick={() => go("alerts")}>
+              See why
+            </button>
+          </div>
         )}
 
-        <section id="watches" className="section">
-          <h2 className="section-title">Your watches</h2>
-          <Posters
-            watches={watches}
-            onAdd={goAdd}
-            onChange={(w) => setWatches((prev) => prev.map((x) => (x.id === w.id ? w : x)))}
-            onDelete={(id) => setWatches((prev) => prev.filter((x) => x.id !== id))}
-          />
-        </section>
+        {view === "watches" && (
+          <section>
+            <div className="view-head">
+              <div>
+                <h1 className="view-title">Your watches</h1>
+                <p className="view-sub">
+                  {watches.length === 0
+                    ? "Nothing watched yet."
+                    : `${watches.length} watch${watches.length === 1 ? "" : "es"}` +
+                      (open ? `, ${open} open now` : ", none open yet") +
+                      ". Checked every couple of minutes."}
+                </p>
+              </div>
+              <button className="btn-black" onClick={openAdd}>
+                Add a watch
+              </button>
+            </div>
+            {watches.length === 0 ? (
+              <div className="empty-state">
+                <p>Pick a movie, your city and the theatre or format you want. We'll email you the moment it opens.</p>
+                <button className="btn-black" onClick={openAdd}>
+                  Add your first watch
+                </button>
+              </div>
+            ) : (
+              <Posters
+                watches={watches}
+                onChange={(w) => setWatches((prev) => prev.map((x) => (x.id === w.id ? w : x)))}
+                onDelete={(id) => setWatches((prev) => prev.filter((x) => x.id !== id))}
+              />
+            )}
+          </section>
+        )}
 
-        <section id="add" className="section split" ref={addRef}>
-          <h2 className="section-title">Add a watch</h2>
-          {sources.length > 0 && (
-            <AddWatch
-              ref={movieInput}
+        {view === "shows" && (
+          <section>
+            <div className="view-head">
+              <div>
+                <h1 className="view-title">New shows</h1>
+                <p className="view-sub">Everything your watches have found, newest first.</p>
+              </div>
+            </div>
+            <ShowRows events={events} freshIds={fresh} />
+          </section>
+        )}
+
+        {view === "theatres" && (
+          <section>
+            <div className="view-head">
+              <div>
+                <h1 className="view-title">Theatres</h1>
+                <p className="view-sub">Every theatre a ticketing site lists in a city.</p>
+              </div>
+            </div>
+            {sources.length > 0 && <Theatres sources={sources} />}
+          </section>
+        )}
+
+        {view === "alerts" && (
+          <section>
+            <div className="view-head">
+              <div>
+                <h1 className="view-title">Alerts</h1>
+                <p className="view-sub">Where your alerts go, and the state of each ticketing site.</p>
+              </div>
+            </div>
+            <Alerts
+              settings={settings}
+              notifications={notifications}
               sources={sources}
-              onCreated={(w) => {
-                setWatches((prev) => [w, ...prev]);
-                document.getElementById("watches")?.scrollIntoView({ behavior: "smooth" });
-              }}
+              onNotification={(n) => setNotifications((prev) => [n, ...prev.filter((x) => x.id !== n.id)])}
             />
-          )}
-        </section>
+          </section>
+        )}
+      </main>
 
-        <section id="shows" className="section">
-          <h2 className="section-title">New shows</h2>
-          <ShowRows events={events} freshIds={fresh} />
-        </section>
-
-        <section id="theatres" className="section split">
-          <h2 className="section-title">Theatres</h2>
-          {sources.length > 0 && <Theatres sources={sources} />}
-        </section>
-
-        <section id="alerts" className="section split">
-          <h2 className="section-title">Alerts</h2>
-          <Alerts
-            settings={settings}
-            notifications={notifications}
-            sources={sources}
-            onNotification={(n) => setNotifications((prev) => [n, ...prev.filter((x) => x.id !== n.id)])}
-          />
-        </section>
-
-        <footer className="foot">
-          <span>Cinephile</span>
-          <span>All times IST</span>
-        </footer>
-      </div>
+      {adding && (
+        <div className="sheet-backdrop" onClick={() => setAdding(false)}>
+          <aside
+            className="sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add a watch"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.key === "Escape" && setAdding(false)}
+          >
+            <div className="sheet-head">
+              <h2 className="view-title small">Add a watch</h2>
+              <button className="notice-close" aria-label="Close" onClick={() => setAdding(false)}>
+                ×
+              </button>
+            </div>
+            {sources.length > 0 && (
+              <AddWatch
+                ref={movieInput}
+                sources={sources}
+                onCreated={(w) => {
+                  setWatches((prev) => [w, ...prev]);
+                  setAdding(false);
+                  go("watches");
+                }}
+              />
+            )}
+          </aside>
+        </div>
+      )}
     </div>
   );
+}
+
+type View = "watches" | "shows" | "theatres" | "alerts";
+const VIEWS: View[] = ["watches", "shows", "theatres", "alerts"];
+function viewFromHash(): View {
+  const h = window.location.hash.replace("#", "") as View;
+  return VIEWS.includes(h) ? h : "watches";
 }

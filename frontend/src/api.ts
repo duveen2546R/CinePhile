@@ -17,7 +17,7 @@ export type Watch = {
   active: boolean;
   created_at: string;
   last_polled_at: string | null;
-  last_movie_status: "bookable" | "open_at_theatre" | "dates_open" | "not_open_yet" | "coming_soon" | "not_listed" | null;
+  last_movie_status: "bookable" | "open_at_theatre" | "likely_at_theatre" | "dates_open" | "not_open_yet" | "coming_soon" | "not_listed" | null;
   last_show_count: number | null;
   last_error: string | null;
   next_poll_at?: string | null;
@@ -38,6 +38,7 @@ export type ShowEvent = {
   format: string | null;
   language: string | null;
   booking_url: string | null;
+  confidence?: "confirmed" | "likely" | null;
   detected_at: string;
 };
 

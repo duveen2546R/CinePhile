@@ -138,9 +138,14 @@ def email_configured() -> bool:
 _e = html.escape
 
 
-def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None = None) -> EmailMessage:
+def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None = None,
+                  already: bool = False) -> EmailMessage:
     def on(e: ShowEvent) -> str:
         return f" for {e.show_datetime:%a %d %b}" if e.show_datetime else ""
+
+    def maybe(e: ShowEvent) -> str:
+        return (" Your theatre opened this date; District doesn't confirm which movie until closer "
+                "to the day, so check before relying on it.") if e.confidence == "likely" else ""
 
     opened = [e for e in events if e.kind == "booking_opened"]
     shows = sorted((e for e in events if e.kind == "new_show"),
@@ -150,7 +155,12 @@ def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None 
     where = f" in {city_name}" if city_name else ""
 
     if opened and not shows:
-        subject = f"🎟️ Bookings open: {movie}{where}{on(opened[0])}"
+        likely = opened[0].confidence == "likely"
+        if already:
+            label = "Probably already open" if likely else "Already open"
+        else:
+            label = "Probably open" if likely else "Bookings open"
+        subject = f"🎟️ {label}: {movie}{where}{on(opened[0])}"
     elif len(shows) == 1 and len(movies) == 1:
         s = shows[0]
         subject = (f"🎟️ {s.movie_name} – {s.format} at {s.venue_name}, "
@@ -161,7 +171,8 @@ def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None 
     text_lines: list[str] = []
     rows: list[str] = []
     for e in opened:
-        text_lines.append(f"BOOKINGS OPEN: {e.movie_name}{where}{on(e)} {e.booking_url or ''}".strip())
+        head = "PROBABLY OPEN" if e.confidence == "likely" else "BOOKINGS OPEN"
+        text_lines.append(f"{head}: {e.movie_name}{where}{on(e)} {e.booking_url or ''}{maybe(e)}".strip())
     by_venue: dict[str, list[ShowEvent]] = defaultdict(list)
     for s in shows:
         by_venue[f"{s.movie_name} @ {s.venue_name}"].append(s)
@@ -186,11 +197,11 @@ def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None 
             )
 
     opened_html = "".join(
-        f'<p style="font-size:16px;margin:0 0 12px"><b>Bookings are open</b> for '
+        f'<p style="font-size:16px;margin:0 0 12px"><b>{("Bookings are probably " if e.confidence == "likely" else "Bookings are ") + ("already open" if already else "open")}</b> for '
         f"<b>{_e(e.movie_name)}</b>{_e(where)}{_e(on(e))}."
         + (f' <a href="{_e(e.booking_url)}" style="color:#c2185b">Open on {_e(e.source)}</a>'
            if e.booking_url else "")
-        + "</p>"
+        + _e(maybe(e)) + "</p>"
         for e in opened
     )
     table = (f'<table style="border-collapse:collapse;font-size:14px">{"".join(rows)}</table>'

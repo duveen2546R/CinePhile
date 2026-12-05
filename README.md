@@ -169,6 +169,15 @@ your date as open ("Booking open … at your theatre") when that date is on sale
 theatre, the movie is on sale in the city that day, and the theatre plays the movie.
 Your alert is sent then, even before the times are visible.
 
+**Language versions:** a movie page shows only one language version (e.g. English in
+Hyderabad, Tamil in Chennai). A theatre screening another version (Telugu, Hindi…) doesn't
+appear there, and the other versions sit behind query-string URLs. If such a theatre opens
+your date on or after the movie's first open date, the watch shows **"Probably open"** and
+alerts you with that wording, rather than staying silent.
+
+**Migrations:** `make db-schema` records applied migrations in `public.schema_migrations`
+and only runs new ones.
+
 **Limits of District's public pages:**
 * A movie page shows sessions only for the **first open date**, in the city's
   **default language**. Other dates and languages need query-string URLs, which
@@ -179,17 +188,24 @@ Your alert is sent then, even before the times are visible.
 
 ## Deploying on Render
 
-* **Web service**, Python. Build command:
-  `pip install -r backend/requirements.txt && cd frontend && npm ci && npm run build`.
-  Start command:
-  `cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-  The backend serves the built UI itself, so it's one service on one URL.
-* **Region: Singapore.** It's the closest to India, both for Supabase (ap-south-1) and for
-  the ticketing sites.
-* **Environment variables:** the same as `.env` (`DATABASE_URL`, `BREVO_API_KEY`,
-  `ALERT_EMAIL_FROM`, …), plus `APP_URL=https://<your-service>.onrender.com` and
-  `COOKIE_SECURE=true`. Never commit `.env`. Do commit `backend/certs/prod-ca-2021.crt`,
-  which is needed for the verified Supabase connection.
+Create a **Web Service** from the GitHub repo, with no deployment files needed:
+
+| Setting | Value |
+|---|---|
+| Language | Python 3 |
+| Region | Singapore |
+| Build command | `pip install -r backend/requirements.txt && cd frontend && npm ci && npm run build` |
+| Start command | `cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1` |
+| Health check path | `/api/health` |
+
+* The backend serves the built UI itself, so it's one service on one URL.
+* Keep `--workers 1`: the alert scheduler runs inside the process, so two workers would
+  check every watch twice and send duplicate emails.
+* Environment variables: the same as `.env` (`DATABASE_URL`, `BREVO_API_KEY`,
+  `ALERT_EMAIL_FROM`), plus `APP_URL=https://<your-service>.onrender.com`,
+  `COOKIE_SECURE=true` and `ENABLE_FAKE_SOURCE=false`. Never commit `.env`.
+* `backend/certs/prod-ca-2021.crt` must be committed; the Supabase connection is
+  verified against it.
 * **Staying awake:** the free plan stops an instance after ~15 minutes without incoming
   traffic, and that also stops polling and alerts. The app pings its own public
   `RENDER_EXTERNAL_URL/api/health` every 5 minutes, which counts as incoming traffic.

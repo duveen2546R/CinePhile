@@ -19,6 +19,7 @@ SHOWS_FOUND = "bookable"        # at least one show matches every filter of the 
 DATES_OPEN = "dates_open"       # one of your dates is on sale in the city, but no matching show seen
 NOT_OPEN_YET = "not_open_yet"   # on sale in the city, but not for your dates
 OPEN_AT_THEATRE = "open_at_theatre"  # your date is on sale at your theatre; its times aren't visible yet
+LIKELY_AT_THEATRE = "likely_at_theatre"  # your theatre opened your date; the site doesn't say for which movie
 # plus COMING_SOON / NOT_LISTED from the source
 
 
@@ -31,6 +32,7 @@ class Detected:
     show: Optional[Show] = None
     booking_url: Optional[str] = None
     open_date: Optional[date] = None  # for booking_opened: the date that opened (None = any date)
+    confidence: str = "confirmed"  # or "likely" (theatre opened the date, movie not confirmed)
 
 
 @dataclass
@@ -40,6 +42,7 @@ class PreviousSnapshot:
     shows: list[Show] = field(default_factory=list)
     open_dates: Optional[set[date]] = None  # None: snapshot from before dates were recorded
     venue_open_dates: Optional[dict[str, set[date]]] = None  # None: theatres weren't checked
+    venue_likely_dates: Optional[dict[str, set[date]]] = None
 
 
 def format_matches(show_format: str, wanted: list[str]) -> bool:
@@ -105,6 +108,8 @@ def watch_status(spec: WatchSpec, snap: ShowSnapshot, matching: list[Show]) -> s
         return snap.movie_status  # coming_soon / not_listed
     if theatre_dates(spec, snap.open_dates, snap.venue_open_dates):
         return OPEN_AT_THEATRE
+    if theatre_dates(spec, snap.open_dates, snap.venue_likely_dates):
+        return LIKELY_AT_THEATRE
     if any(in_range(d, spec) for d in snap.open_dates):
         return DATES_OPEN
     return NOT_OPEN_YET
@@ -132,33 +137,48 @@ def detect(
 ) -> tuple[list[Show], list[Detected], str]:
     """Return (matching shows, new events, watch status).
 
-    The first poll of a watch (previous is None) only records a baseline: no events.
+    The first poll of a watch (previous is None) reports only what's already open for it
+    (booking_opened), never every existing show.
     "Bookings open" fires only when one of the watch's own dates opens, counting only
     shows that match its theatres, formats and language.
     """
     shows = apply_filters(current.shows, spec)
     status = watch_status(spec, current, shows)
-    if previous is None:
-        return shows, [], status
-
-    events: list[Detected] = []
     movie_id = current.movie_id or spec.movie_id or spec.movie_query
     movie_name = current.movie_name or spec.movie_query
 
+    def opened(d, likely: bool) -> Detected:
+        day = d.isoformat() if d else "any"
+        return Detected(
+            kind=BOOKING_OPENED,
+            dedupe_key=f"{source}|booking_opened|{spec.city_code}|{movie_id}|{day}|w{spec.watch_id}",
+            movie_id=movie_id, movie_name=movie_name, booking_url=current.movie_url, open_date=d,
+            confidence="likely" if likely else "confirmed",
+        )
+
+    def buckets(venue_dates) -> set:
+        return _open_buckets(spec, shows, set(current.open_dates), venue_dates)
+
+    if previous is None:
+        # First check of a new watch: if what you asked for is ALREADY open, say so right away
+        # (one "bookings open" per open date, never a flood of every existing show).
+        sure = buckets(current.venue_open_dates)
+        maybe = buckets(current.venue_likely_dates) - sure
+        return shows, [opened(d, d in maybe) for d in sorted(sure | maybe, key=lambda x: (x is not None, x))], status
+
+    events: list[Detected] = []
+
     known = previous.open_dates is not None and not (
-        spec.venue_ids and current.venue_open_dates is not None and previous.venue_open_dates is None)
+        spec.venue_ids and current.venue_open_dates is not None and (
+            previous.venue_open_dates is None or previous.venue_likely_dates is None))
     if known:  # older snapshots: dates unknown, don't guess
-        before = _open_buckets(spec, apply_filters(previous.shows, spec), previous.open_dates,
-                               previous.venue_open_dates)
-        now = _open_buckets(spec, shows, set(current.open_dates), current.venue_open_dates)
-        for d in sorted(now - before, key=lambda x: (x is not None, x)):
-            day = d.isoformat() if d else "any"
-            events.append(Detected(
-                kind=BOOKING_OPENED,
-                dedupe_key=f"{source}|booking_opened|{spec.city_code}|{movie_id}|{day}|w{spec.watch_id}",
-                movie_id=movie_id, movie_name=movie_name,
-                booking_url=current.movie_url, open_date=d,
-            ))
+        prev_shows = apply_filters(previous.shows, spec)
+        before = (_open_buckets(spec, prev_shows, previous.open_dates, previous.venue_open_dates)
+                  | _open_buckets(spec, prev_shows, previous.open_dates, previous.venue_likely_dates))
+        sure = buckets(current.venue_open_dates)
+        maybe = buckets(current.venue_likely_dates) - sure
+        for d in sorted((sure | maybe) - before, key=lambda x: (x is not None, x)):
+            events.append(opened(d, d in maybe))
 
     seen: set[str] = set()
     for s in shows:

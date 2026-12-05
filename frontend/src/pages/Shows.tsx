@@ -19,12 +19,16 @@ export function ShowRows({ events, freshIds }: { events: ShowEvent[]; freshIds: 
         const when = e.show_datetime ?? (opened ? null : e.detected_at);
         return (
           <li key={e.id} className={`row ${freshIds.has(e.id) ? "fresh" : ""}`}>
-            <p className="row-kind">{opened ? "Bookings open" : e.format}</p>
+            <p className="row-kind">
+              {opened ? (e.confidence === "likely" ? "Probably open" : "Bookings open") : e.format}
+            </p>
             <div className="row-main">
               <Slab as="h3">{e.movie_name}</Slab>
               <p className="row-line">
                 {opened
-                  ? `Tickets are on sale in ${e.city_code}${e.show_datetime ? " for this date" : ""}.`
+                  ? e.confidence === "likely"
+                    ? "Your theatre opened this date. District doesn't say which movie yet, so check before booking."
+                    : `Tickets are on sale in ${e.city_code}${e.show_datetime ? " for this date" : ""}.`
                   : `${e.venue_name}${e.language ? `, ${e.language}` : ""}`}
               </p>
               <p className="row-source">

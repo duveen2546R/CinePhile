@@ -95,6 +95,9 @@ class ShowSnapshot:
     # For watched theatres where the movie is playing: dates on sale at that theatre.
     # None = the adapter didn't check theatres (no theatre filter, or not supported).
     venue_open_dates: Optional[dict[str, list[date]]] = None
+    # Watched theatres not proven to play the movie (e.g. a language version the site's
+    # movie page doesn't show), but with dates on sale from the movie's first open date on.
+    venue_likely_dates: Optional[dict[str, list[date]]] = None
 
 
 @dataclass

@@ -63,7 +63,7 @@ class Watch(SQLModel, table=True):
 
     # Status, updated by the poller
     last_polled_at: Optional[NaiveDatetime] = None
-    # this watch's status: bookable (matching shows) / dates_open / not_open_yet / coming_soon / not_listed
+    # this watch's status: bookable / open_at_theatre / likely_at_theatre / dates_open / not_open_yet / coming_soon / not_listed
     last_movie_status: Optional[str] = None
     last_show_count: Optional[int] = None
     last_error: Optional[str] = None
@@ -81,6 +81,8 @@ class Snapshot(SQLModel, table=True):
     open_dates: Optional[list[str]] = Field(default=None, sa_column=Column(JSONType, nullable=True))
     # {theatre id: [ISO dates on sale there]} for watched theatres playing the movie; null = not checked
     venue_open_dates: Optional[dict[str, list[str]]] = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    # {theatre id: [ISO dates]} for watched theatres not confirmed to play the movie
+    venue_likely_dates: Optional[dict[str, list[str]]] = Field(default=None, sa_column=Column(JSONType, nullable=True))
     shows: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
 
 
@@ -105,6 +107,7 @@ class ShowEvent(SQLModel, table=True):
     format: Optional[str] = None
     language: Optional[str] = None
     booking_url: Optional[str] = None
+    confidence: Optional[str] = None  # booking_opened: confirmed / likely
     detected_at: NaiveDatetime = Field(default_factory=now_ist, index=True)
 
 

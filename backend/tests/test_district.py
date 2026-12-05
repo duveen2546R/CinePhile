@@ -226,3 +226,19 @@ async def test_theatre_watch_reads_the_theatres_own_dates():
     no_filter = await a.fetch_shows(WatchSpec(city_code="tirupati", movie_query="Dune", movie_id="MV207332"))
     assert no_filter.venue_open_dates is None
     await a.aclose()
+
+
+async def test_unlisted_theatre_dates_from_first_open_date_are_likely():
+    def handler(req):
+        if req.url.path.endswith("-movie-tickets-in-tirupati-MV207332"):
+            return httpx.Response(200, text=movie_page(["2026-12-17"], [CINEMA_A]))
+        if req.url.path == "/movies/cinema-CD444":  # shows another movie today; opened 17-18 Dec
+            return httpx.Response(200, text=cinema_page(444, ["2026-12-05", "2026-12-17", "2026-12-18"], [999]))
+        return httpx.Response(404)
+
+    a = _adapter(handler)
+    snap = await a.fetch_shows(WatchSpec(city_code="tirupati", movie_query="Dune", movie_id="MV207332",
+                                         venue_ids=["444"]))
+    assert snap.venue_open_dates == {}
+    assert {k: [str(d) for d in v] for k, v in snap.venue_likely_dates.items()} == {"444": ["2026-12-17", "2026-12-18"]}
+    await a.aclose()

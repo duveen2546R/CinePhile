@@ -45,9 +45,10 @@ def prev_of(s: ShowSnapshot) -> PreviousSnapshot:
     return PreviousSnapshot(s.movie_status, {x.key("bms") for x in s.shows}, list(s.shows), set(s.open_dates))
 
 
-def test_first_poll_is_baseline_only():
-    shows, events, status = detect("bms", SPEC, None, snap(mk()))
-    assert events == [] and status == SHOWS_FOUND
+def test_first_poll_reports_only_that_it_is_already_open():
+    shows, events, status = detect("bms", SPEC, None, snap(mk(hh=10), mk(hh=21)))
+    assert status == SHOWS_FOUND
+    assert [(e.kind, e.open_date) for e in events] == [(BOOKING_OPENED, None)]  # not one per show
 
 
 def test_new_show_detected_once():
@@ -126,12 +127,14 @@ RUKMINI = WatchSpec(city_code="tirupati", movie_query="Alias Rukmini", movie_id=
 def snap_v(shows, city_dates, venue_dates):
     s = snap(*shows, open_dates=city_dates)
     s.venue_open_dates = venue_dates
+    s.venue_likely_dates = {}
     return s
 
 
 def prev_v(s):
     p = prev_of(s)
     p.venue_open_dates = {k: set(v) for k, v in s.venue_open_dates.items()} if s.venue_open_dates is not None else None
+    p.venue_likely_dates = {}
     return p
 
 
@@ -159,3 +162,64 @@ def test_first_check_of_theatre_dates_is_a_baseline():
     old = prev_of(snap(mk("SV", day=5, lang="Telugu"), open_dates=[d5]))  # venue dates unknown
     _, events, status = detect("bms", RUKMINI, old, snap_v([], [d5, d6], {"SV": [d5, d6]}))
     assert status == OPEN_AT_THEATRE and events == []
+
+
+# ---- theatre screening a language version the movie page doesn't show (Vimal / Avengers Telugu)
+
+from app.diff import LIKELY_AT_THEATRE  # noqa: E402
+
+VIMAL = WatchSpec(city_code="hyderabad", movie_query="Avengers", movie_id="M1", venue_ids=["VIMAL"],
+                  date_from=date(2026, 12, 20), date_to=date(2026, 12, 21), watch_id=11)
+
+
+def snap_l(city_dates, likely):
+    s = snap(mk("OTHER", day=17), open_dates=city_dates)
+    s.venue_open_dates, s.venue_likely_dates = {}, likely
+    return s
+
+
+def prev_l(s):
+    p = prev_of(s)
+    p.venue_open_dates = {}
+    p.venue_likely_dates = {k: set(v) for k, v in s.venue_likely_dates.items()}
+    return p
+
+
+def test_theatre_opening_your_date_for_an_unlisted_version_is_probably_open():
+    d17, d20 = date(2026, 12, 17), date(2026, 12, 20)
+    before = snap_l([d17], {"VIMAL": [d17]})
+    after = snap_l([d17, d20], {"VIMAL": [d17, d20]})
+    _, events, status = detect("bms", VIMAL, prev_l(before), after)
+    assert status == LIKELY_AT_THEATRE
+    assert [(e.kind, e.open_date, e.confidence) for e in events] == [(BOOKING_OPENED, d20, "likely")]
+    _, again, _ = detect("bms", VIMAL, prev_l(after), after)
+    assert again == []
+
+
+def test_confirmed_beats_likely():
+    d20 = date(2026, 12, 20)
+    s = snap_l([d20], {"VIMAL": [d20]})
+    s.venue_open_dates = {"VIMAL": [d20]}
+    _, _, status = detect("bms", VIMAL, None, s)
+    assert status == OPEN_AT_THEATRE
+
+
+def test_likely_needs_the_movie_on_sale_in_the_city_that_day():
+    d20 = date(2026, 12, 20)
+    _, events, status = detect("bms", VIMAL, prev_l(snap_l([], {"VIMAL": []})), snap_l([], {"VIMAL": [d20]}))
+    assert status != LIKELY_AT_THEATRE and events == []
+
+
+def test_first_poll_of_a_watch_that_is_not_open_says_nothing():
+    _, events, status = detect("bms", THEATRE_21, None, snap(mk("V1", day=17)))
+    assert events == [] and status == NOT_OPEN_YET
+
+
+def test_first_poll_already_open_for_your_date_at_your_theatre():
+    d6 = date(2026, 12, 6)
+    s = snap(mk("SV", day=5, lang="Telugu"), open_dates=[d6])
+    s.venue_open_dates, s.venue_likely_dates = {"SV": [d6]}, {}
+    spec = WatchSpec(city_code="tirupati", movie_query="x", movie_id="M1", venue_ids=["SV"],
+                     date_from=d6, date_to=d6, watch_id=9)
+    _, events, _ = detect("bms", spec, None, s)
+    assert [(e.kind, e.open_date, e.confidence) for e in events] == [(BOOKING_OPENED, d6, "confirmed")]

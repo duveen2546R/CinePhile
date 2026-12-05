@@ -91,5 +91,8 @@ def test_users_only_see_their_own_watches_and_alerts(fake, sender):
         r = ravi.post(f"/api/watches/{w2['id']}/poll").json()
         assert [e["kind"] for e in r["new_events"]] == ["new_show"]
 
-    alert_to = [m.to for m in sender.sent if "Welcome" not in m.subject]
-    assert alert_to == [["asha@example.com"], ["ravi@example.com"]]
+    alerts = [(m.to, m.subject.split(":")[0]) for m in sender.sent if "Welcome" not in m.subject]
+    # Ravi's watch was added after an IMAX 3D show was already out: told at once, then the new show
+    assert alerts == [(["asha@example.com"], "🎟️ Dune"),
+                      (["ravi@example.com"], "🎟️ Already open"),
+                      (["ravi@example.com"], "🎟️ Dune")]

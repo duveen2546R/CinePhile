@@ -216,6 +216,9 @@ class Poller:
                     venue_open_dates=({v: {date.fromisoformat(x) for x in ds}
                                        for v, ds in last.venue_open_dates.items()}
                                       if last.venue_open_dates is not None else None),
+                    venue_likely_dates=({v: {date.fromisoformat(x) for x in ds}
+                                         for v, ds in last.venue_likely_dates.items()}
+                                        if last.venue_likely_dates is not None else None),
                 )
             result.baseline = previous is None
 
@@ -229,6 +232,8 @@ class Poller:
                 open_dates=[d.isoformat() for d in snap.open_dates],
                 venue_open_dates=({v: [d.isoformat() for d in ds] for v, ds in snap.venue_open_dates.items()}
                                   if snap.venue_open_dates is not None else None),
+                venue_likely_dates=({v: [d.isoformat() for d in ds] for v, ds in snap.venue_likely_dates.items()}
+                                    if snap.venue_likely_dates is not None else None),
             ))
             if snap.movie_id and not w.movie_id:
                 w.movie_id = snap.movie_id
@@ -264,6 +269,7 @@ class Poller:
                                    datetime.combine(d.open_date, time.min) if d.open_date else None),
                     format=sh.format if sh else None, language=sh.language if sh else None,
                     booking_url=d.booking_url,
+                    confidence=d.confidence if d.kind == "booking_opened" else None,
                 )
                 s.add(ev)
                 try:
@@ -279,7 +285,8 @@ class Poller:
             bus.publish("show_event", ev.model_dump(mode="json"), user_id=user_id)
         bus.publish("watch", watch_json, user_id=user_id)
         if result.new_events and owner_email:
-            await send_and_log("digest", render_digest(result.new_events, [owner_email], city_name),
+            await send_and_log("digest", render_digest(result.new_events, [owner_email], city_name,
+                                                       already=result.baseline),
                                [e.id for e in result.new_events], user_id=user_id)
         return result
 

@@ -33,6 +33,47 @@ def where(url: str) -> str:
     return f"{p.username}@{p.hostname}:{p.port or 5432}{p.path}"  # never prints the password
 
 
+def _applied_migrations(conn, names: list[str]) -> set[str]:
+    """Names of migrations already applied, tracked in public.schema_migrations.
+
+    Databases set up before tracking existed get their history inferred once from what
+    the schema already contains, so old migrations are never re-run over newer data.
+    """
+    exists = conn.execute("select to_regclass('public.schema_migrations') is not null").fetchone()[0]
+    if not exists:
+        conn.execute(
+            "create table public.schema_migrations ("
+            " name text primary key,"
+            " applied_at timestamp not null default (now() at time zone 'Asia/Kolkata'))"
+        )
+        conn.execute("alter table public.schema_migrations enable row level security")
+        conn.execute("""do $$ declare r text; begin
+            foreach r in array array['anon','authenticated'] loop
+              if exists (select 1 from pg_roles where rolname = r) then
+                execute format('revoke all on table public.schema_migrations from %I', r);
+              end if; end loop; end $$""")
+
+        def has_column(table: str, column: str) -> bool:
+            return conn.execute(
+                "select exists (select 1 from information_schema.columns where table_schema='public' "
+                "and table_name=%s and column_name=%s)", (table, column)).fetchone()[0]
+
+        inferred = []
+        if conn.execute("select to_regclass('public.watches') is not null").fetchone()[0]:
+            markers = {
+                "20261205000000_initial_schema.sql": True,
+                "20261205010000_watch_status_by_date.sql": has_column("snapshots", "open_dates"),
+                "20261206000000_theatre_open_dates.sql": has_column("snapshots", "venue_open_dates"),
+                "20261206010000_likely_theatre_dates.sql": has_column("snapshots", "venue_likely_dates"),
+            }
+            inferred = [n for n in names if markers.get(n)]
+        for n in inferred:
+            conn.execute("insert into public.schema_migrations (name) values (%s) on conflict do nothing", (n,))
+        if inferred:
+            print(f"Started tracking migrations; already in the database: {', '.join(inferred)}")
+    return {r[0] for r in conn.execute("select name from public.schema_migrations").fetchall()}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="only list which tables exist")
@@ -68,10 +109,16 @@ def main() -> int:
             if not files:
                 print(f"No migrations found in {MIGRATIONS}")
                 return 1
-            for f in files:
+            applied = _applied_migrations(conn, [f.name for f in files])
+            pending = [f for f in files if f.name not in applied]
+            if not pending:
+                print("Database is up to date; no migrations to apply.")
+            for f in pending:
                 print(f"Applying {f.name} …")
                 try:
-                    conn.execute(f.read_text())
+                    with conn.transaction():
+                        conn.execute(f.read_text().replace("\nbegin;", "\n").replace("\ncommit;", "\n"))
+                        conn.execute("insert into public.schema_migrations (name) values (%s)", (f.name,))
                 except psycopg.Error as e:
                     print(f"Failed, nothing from this file was applied:\n  {str(e).strip()}")
                     return 1

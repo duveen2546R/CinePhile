@@ -1,5 +1,5 @@
 import { FormEvent, forwardRef, useEffect, useMemo, useState } from "react";
-import { api, City, fmtAgo, fmtNext, NewWatch, Source, Venue, Watch } from "../api";
+import { api, City, fmtAgo, NewWatch, Source, Venue, Watch } from "../api";
 import { CityPicker, MoviePicker, TheatreList } from "../components/Pickers";
 import { Slab } from "../components/Type";
 
@@ -20,36 +20,40 @@ function dateRange(w: Watch) {
 }
 
 /** What the card says. Always about this watch's own dates and theatres, never the whole city. */
-function watchStatus(w: Watch): { text: string; open: boolean } {
+type Status = { text: string; detail?: string; tone: "open" | "maybe" | "wait" | "error" };
+
+/** Short headline plus one quiet detail line, always about this watch's own date and theatres. */
+function watchStatus(w: Watch): Status {
   const range = dateRange(w);
-  // "for 6 Dec", "for 21 Dec to 22 Dec", "from 21 Dec", "until 22 Dec"
   const forDates = !range ? "" : /^(from|until) /.test(range) ? ` ${range}` : ` for ${range}`;
   const city = w.city_name || w.city_code;
   const narrowed = w.venue_ids.length > 0 || w.formats.length > 0 || !!w.language;
+  const n = w.last_show_count ?? 0;
   switch (w.last_movie_status) {
     case "bookable":
-      return { text: `Booking open${forDates}: ${w.last_show_count ?? 0} matching show${w.last_show_count === 1 ? "" : "s"}`, open: true };
+      return { text: `Booking open${forDates}`, detail: `${n} matching show${n === 1 ? "" : "s"}`, tone: "open" };
     case "open_at_theatre":
+      return { text: `Booking open${forDates}`, detail: "At your theatre. Show times aren't listed yet.", tone: "open" };
+    case "likely_at_theatre":
       return {
-        text: `Booking open${forDates} at your theatre. Show times not listed yet` +
-          (w.source === "district" ? " (District lists them a day at a time)" : ""),
-        open: true,
+        text: `Probably open${forDates}`,
+        detail: "Your theatre opened this date, but District doesn't say for which movie yet.",
+        tone: "maybe",
       };
     case "dates_open":
-      return {
-        text: narrowed
-          ? `On sale in ${city}${forDates}, but not at your ${w.venue_ids.length ? "theatre" : "format"} yet`
-          : `On sale in ${city}${forDates}`,
-        open: !narrowed,
-      };
+      return narrowed
+        ? { text: `Not at your ${w.venue_ids.length ? "theatre" : "format"} yet`, detail: `On sale elsewhere in ${city}${forDates}.`, tone: "wait" }
+        : { text: `Booking open${forDates}`, detail: `On sale in ${city}.`, tone: "open" };
     case "not_open_yet":
-      return { text: range ? `Not on sale${forDates} yet` : "No matching shows yet", open: false };
+      return { text: range ? `Not open${forDates} yet` : "No matching shows yet", tone: "wait" };
     case "coming_soon":
-      return { text: `Not on sale in ${city} yet`, open: false };
+      return { text: "Coming soon", detail: `Not on sale in ${city} yet.`, tone: "wait" };
     case "not_listed":
-      return { text: `Not listed in ${city}`, open: false };
+      return { text: `Not listed in ${city}`, tone: "wait" };
     default:
-      return { text: w.last_error ? "Couldn't check yet" : "Waiting for first check", open: false };
+      return w.last_error
+        ? { text: "Couldn't check yet", tone: "error" }
+        : { text: "First check in progress", tone: "wait" };
   }
 }
 
@@ -58,12 +62,10 @@ export function Posters({
   watches,
   onChange,
   onDelete,
-  onAdd,
 }: {
   watches: Watch[];
   onChange: (w: Watch) => void;
   onDelete: (id: number) => void;
-  onAdd: () => void;
 }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [, tick] = useState(0);
@@ -86,8 +88,7 @@ export function Posters({
     <div className="posters">
       {watches.map((w, i) => {
         const title = w.movie_name || w.movie_query;
-        const st = watchStatus(w);
-        const status = !w.active ? "Paused" : st.text;
+        const st: Status = w.active ? watchStatus(w) : { text: "Paused", tone: "wait" };
         return (
           <article key={w.id} className={`poster-card ${w.active ? "" : "paused"}`}>
             <div className={`poster ${POSTERS[i % POSTERS.length]}`}>
@@ -102,7 +103,8 @@ export function Posters({
               </div>
               <span className="poster-formats">{w.formats.length ? w.formats.join(" / ") : "Any format"}</span>
             </div>
-            <p className={`poster-status ${w.active && st.open ? "is-open" : ""}`}>{status}</p>
+            <p className={`poster-status tone-${st.tone}`}>{st.text}</p>
+            {st.detail && <p className="poster-detail">{st.detail}</p>}
             <p className="poster-meta">
               {[
                 w.language || "Any language",
@@ -111,9 +113,8 @@ export function Posters({
               ].join(", ")}
               <br />
               Checked {fmtAgo(w.last_polled_at)}
-              {w.active && w.next_poll_at ? `, next ${fmtNext(w.next_poll_at)}` : ""}
             </p>
-            {w.last_error && <p className="error small">{w.last_error}</p>}
+            {w.last_error && st.tone === "error" && <p className="error small">{w.last_error}</p>}
             <div className="text-actions">
               <button
                 disabled={busy === w.id}
@@ -144,10 +145,6 @@ export function Posters({
           </article>
         );
       })}
-      <button className="poster-add" onClick={onAdd}>
-        <span>Add a watch</span>
-        <small>Pick a movie, a city and the formats you want</small>
-      </button>
     </div>
   );
 }
@@ -161,8 +158,8 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
     const [formats, setFormats] = useState<string[]>([]);
     const [customFormat, setCustomFormat] = useState("");
     const [language, setLanguage] = useState("");
-    const [dateFrom, setDateFrom] = useState("");
-    const [dateTo, setDateTo] = useState("");
+    const [showDate, setShowDate] = useState("");
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     const [venues, setVenues] = useState<Venue[]>([]);
     const [venuesLoading, setVenuesLoading] = useState(false);
     const [venuesError, setVenuesError] = useState<string | null>(null);
@@ -222,8 +219,9 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
         venue_ids: venueIds,
         formats,
         language: language || undefined,
-        date_from: dateFrom || undefined,
-        date_to: dateTo || undefined,
+        // one fixed date: the backend's range is that single day
+        date_from: showDate || undefined,
+        date_to: showDate || undefined,
       };
       setSaving(true);
       try {
@@ -306,7 +304,7 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
           <span className="hint">Leave all off to hear about every format.</span>
         </fieldset>
 
-        <div className="field-row three">
+        <div className="field-row">
           <label>
             Language
             <select value={language} onChange={(e) => setLanguage(e.target.value)}>
@@ -317,12 +315,9 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
             </select>
           </label>
           <label>
-            From
-            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-          </label>
-          <label>
-            To
-            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            Date
+            <input type="date" value={showDate} min={today} onChange={(e) => setShowDate(e.target.value)} />
+            <span className="hint">The day you want to watch. Leave empty for any date.</span>
           </label>
         </div>
 
