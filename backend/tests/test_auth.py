@@ -93,6 +93,6 @@ def test_users_only_see_their_own_watches_and_alerts(fake, sender):
 
     alerts = [(m.to, m.subject.split(":")[0]) for m in sender.sent if "Welcome" not in m.subject]
     # Ravi's watch was added after an IMAX 3D show was already out: told at once, then the new show
-    assert alerts == [(["asha@example.com"], "🎟️ Dune"),
+    assert alerts == [(["asha@example.com"], "🎟️ Bookings open"),
                       (["ravi@example.com"], "🎟️ Already open"),
                       (["ravi@example.com"], "🎟️ Dune")]
