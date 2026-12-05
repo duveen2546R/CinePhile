@@ -1,0 +1,102 @@
+{
+ "data": {
+  "additionalData": {
+   "dateCode": "20261218"
+  },
+  "topStickyWidgets": [
+   {
+    "type": "horizontal-block-list",
+    "data": [
+     {
+      "type": "vertical-text-list",
+      "id": "20261217",
+      "cta": {
+       "type": "dateSelector",
+       "additionalData": {
+        "dateCode": "20261217"
+       }
+      }
+     },
+     {
+      "type": "vertical-text-list",
+      "id": "20261218",
+      "cta": {
+       "type": "dateSelector",
+       "additionalData": {
+        "dateCode": "20261218"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "showtimeWidgets": [
+   {
+    "type": "adtech",
+    "data": []
+   },
+   {
+    "type": "groupList",
+    "data": [
+     {
+      "type": "venueGroup",
+      "data": [
+       {
+        "type": "venue-card",
+        "id": "TSTA",
+        "additionalData": {
+         "venueCode": "TSTA",
+         "venueName": "Test Cinema A: Andheri"
+        },
+        "header": {
+         "data": {
+          "components": [
+           {
+            "type": "image",
+            "data": {
+             "cta": {
+              "additionalData": {
+               "redirectionUrl": "https://in.bookmyshow.com/cinemas/mumbai/tsta/buytickets/TSTA/20261218"
+              }
+             }
+            }
+           }
+          ]
+         }
+        },
+        "showtimesSections": [
+         {
+          "text": [
+           {
+            "components": [
+             {
+              "type": "text",
+              "text": "English IMAX 3D"
+             }
+            ]
+           }
+          ],
+          "additionalData": {
+           "eventCode": "ET00000002"
+          },
+          "showtimes": [
+           {
+            "title": "x",
+            "additionalData": {
+             "sessionId": "1",
+             "availStatus": "3",
+             "showDateTime": "202612180915",
+             "showDateCode": "20261218"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

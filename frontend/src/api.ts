@@ -1,0 +1,231 @@
+import { useEffect, useRef, useState } from "react";
+
+export type Watch = {
+  id: number;
+  source: string;
+  city_code: string;
+  city_name: string | null;
+  movie_id: string | null;
+  movie_query: string;
+  movie_name: string | null;
+  venue_ids: string[];
+  formats: string[];
+  language: string | null;
+  date_from: string | null;
+  date_to: string | null;
+  poll_seconds: number | null;
+  active: boolean;
+  created_at: string;
+  last_polled_at: string | null;
+  last_movie_status: "bookable" | "open_at_theatre" | "dates_open" | "not_open_yet" | "coming_soon" | "not_listed" | null;
+  last_show_count: number | null;
+  last_error: string | null;
+  next_poll_at?: string | null;
+  interval_seconds?: number;
+};
+
+export type ShowEvent = {
+  id: number;
+  watch_id: number | null;
+  kind: "booking_opened" | "new_show";
+  source: string;
+  city_code: string;
+  movie_id: string | null;
+  movie_name: string;
+  venue_id: string | null;
+  venue_name: string | null;
+  show_datetime: string | null;
+  format: string | null;
+  language: string | null;
+  booking_url: string | null;
+  detected_at: string;
+};
+
+export type Health = {
+  source: string;
+  last_ok_at: string | null;
+  last_error: string | null;
+  last_error_at: string | null;
+  consecutive_failures: number;
+  backoff_until: string | null;
+  degraded: boolean;
+};
+
+export type Source = { name: string; label: string; health: Health | null };
+export type User = { id: number; email: string; name: string; created_at: string };
+export type City = { code: string; name: string; popular?: boolean };
+export type Movie = {
+  id: string;
+  name: string;
+  status: string; // bookable / coming_soon / listed
+  url: string | null;
+  languages?: string[];
+  release_date?: string | null;
+  censor?: string | null;
+};
+export type MovieList = { updated_at: string; movies: Movie[] };
+export type Venue = { id: string; name: string; details?: string | null; url?: string | null };
+export type NotificationLog = {
+  id: number;
+  kind: string;
+  subject: string;
+  status: "sent" | "failed" | "skipped";
+  error: string | null;
+  sent_at: string;
+};
+export type AppSettings = {
+  email_configured: boolean;
+  alert_email_to: string | null;
+  poll_seconds: number;
+  poll_min_seconds: number;
+  source_min_interval_seconds: number;
+  scheduler_enabled: boolean;
+};
+
+export type NewWatch = {
+  source: string;
+  city_code: string;
+  city_name?: string;
+  movie_query: string;
+  movie_id?: string;
+  movie_name?: string;
+  venue_ids: string[];
+  formats: string[];
+  language?: string;
+  date_from?: string;
+  date_to?: string;
+};
+
+let onUnauthorized: () => void = () => {};
+/** Called whenever the backend says the session is gone (expired or signed out elsewhere). */
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn;
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+  });
+  if (res.status === 401 && !path.startsWith("/auth/")) onUnauthorized();
+  if (!res.ok) {
+    let detail = `${res.status} ${res.statusText}`;
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === "string") detail = body.detail;
+      else if (Array.isArray(body?.detail))
+        detail = body.detail
+          .map((d: { msg?: string; loc?: string[] }) =>
+            `${d.loc?.[d.loc.length - 1] ?? ""}: ${(d.msg ?? "").replace(/^Value error, /, "")}`,
+          )
+          .join(" ");
+    } catch {
+      /* not json */
+    }
+    throw new Error(detail);
+  }
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
+
+export const api = {
+  me: () => req<User>("/auth/me"),
+  register: (name: string, email: string, password: string) =>
+    req<User>("/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
+  login: (email: string, password: string) =>
+    req<User>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  logout: () => req<void>("/auth/logout", { method: "POST" }),
+  watches: () => req<Watch[]>("/watches"),
+  createWatch: (w: NewWatch) => req<Watch>("/watches", { method: "POST", body: JSON.stringify(w) }),
+  updateWatch: (id: number, patch: Partial<Watch>) =>
+    req<Watch>(`/watches/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteWatch: (id: number) => req<void>(`/watches/${id}`, { method: "DELETE" }),
+  pollNow: (id: number) =>
+    req<{ ok: boolean; error: string | null; baseline: boolean; show_count: number; new_events: ShowEvent[] }>(
+      `/watches/${id}/poll`,
+      { method: "POST" },
+    ),
+  events: () => req<ShowEvent[]>("/events?limit=200"),
+  sources: () => req<Source[]>("/sources"),
+  cities: (source: string) => req<City[]>(`/sources/${source}/cities`),
+  movies: (source: string, city: string, query: string) =>
+    req<Movie[]>(`/sources/${source}/movies?${q({ city, q: query })}`),
+  movieList: (source: string, city: string, refresh = false) =>
+    req<MovieList>(`/sources/${source}/movie-list?${q({ city, ...(refresh ? { refresh: "true" } : {}) })}`),
+  venues: (source: string, city: string) => req<Venue[]>(`/sources/${source}/venues?${q({ city })}`),
+  settings: () => req<AppSettings>("/settings"),
+  notifications: () => req<NotificationLog[]>("/notifications?limit=20"),
+  testEmail: () => req<NotificationLog>("/notifications/test", { method: "POST" }),
+  fakeRelease: (format: string) =>
+    req<unknown>(`/sources/fake/release?${q({ format })}`, { method: "POST" }),
+};
+
+type StreamHandlers = {
+  show_event?: (e: ShowEvent) => void;
+  watch?: (w: Watch) => void;
+  source_health?: (h: Health) => void;
+  notification?: (n: NotificationLog) => void;
+};
+
+/** Subscribes to the backend's Server-Sent Events stream. Returns whether it is connected. */
+export function useEventStream(handlers: StreamHandlers): boolean {
+  const ref = useRef(handlers);
+  ref.current = handlers;
+  const [connected, setConnected] = useState(false);
+
+  useEffect(() => {
+    const es = new EventSource("/api/events/stream");
+    es.onopen = () => setConnected(true);
+    es.onerror = () => setConnected(false);
+    const on = (name: keyof StreamHandlers) =>
+      es.addEventListener(name, (msg) => {
+        const fn = ref.current[name] as ((d: unknown) => void) | undefined;
+        fn?.(JSON.parse((msg as MessageEvent).data));
+      });
+    on("show_event");
+    on("watch");
+    on("source_health");
+    on("notification");
+    return () => es.close();
+  }, []);
+
+  return connected;
+}
+
+// ---- formatting (all times from the backend are IST wall-clock, without offset)
+
+const d = (iso: string) => new Date(iso.length === 19 ? iso : iso.slice(0, 19));
+
+export function fmtTime(iso: string) {
+  return d(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+}
+
+export function fmtLongDate(iso: string) {
+  return d(iso).toLocaleDateString("en-IN", { month: "long", day: "numeric", year: "numeric" });
+}
+
+export function fmtDay(iso: string) {
+  return d(iso).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+}
+
+/** For a time that should be in the future ("next check"): never "… ago". */
+export function fmtNext(iso: string | null) {
+  const s = fmtAgo(iso);
+  return s.startsWith("in ") ? s : "any moment";
+}
+
+export function fmtAgo(iso: string | null) {
+  if (!iso) return "never";
+  const istNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+  const s = Math.round((istNow.getTime() - d(iso).getTime()) / 1000);
+  if (s < 0) {
+    const f = -s;
+    return f < 60 ? `in ${f}s` : `in ${Math.round(f / 60)} min`;
+  }
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return fmtDay(iso);
+}

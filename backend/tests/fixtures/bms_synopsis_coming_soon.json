@@ -1,0 +1,13 @@
+{
+ "meta": {
+  "event": {
+   "eventCode": "ET00000001",
+   "eventName": "Test Movie: Part One",
+   "bookButton": false,
+   "releaseDate": "Dec 17, 2026"
+  }
+ },
+ "bannerWidget": {
+  "pageCta": []
+ }
+}

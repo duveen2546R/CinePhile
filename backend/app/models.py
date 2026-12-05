@@ -1,0 +1,136 @@
+"""Database tables.
+
+Production runs on Supabase Postgres, where the schema comes from
+supabase/migrations/*.sql (keep the two in step). Tests use SQLite via create_all.
+All timestamps are IST wall-clock time without an offset.
+"""
+
+from datetime import date
+from typing import Any, Optional
+
+from pydantic import NaiveDatetime
+from sqlalchemy import JSON, Column, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlmodel import Field, SQLModel
+
+from .timeutil import now_ist
+
+# jsonb on Postgres (Supabase), plain JSON on SQLite (tests)
+JSONType = JSON().with_variant(JSONB(), "postgresql")
+
+
+class User(SQLModel, table=True):
+    __tablename__ = "users"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    email: str = Field(index=True, unique=True)  # stored lower-cased
+    name: str
+    password_hash: str
+    created_at: NaiveDatetime = Field(default_factory=now_ist)
+
+
+class AuthSession(SQLModel, table=True):
+    """A signed-in browser. Only a SHA-256 of the cookie token is stored."""
+
+    __tablename__ = "auth_sessions"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    token_hash: str = Field(index=True, unique=True)
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    created_at: NaiveDatetime = Field(default_factory=now_ist)
+    expires_at: NaiveDatetime
+
+
+class Watch(SQLModel, table=True):
+    __tablename__ = "watches"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    source: str = Field(index=True)
+    city_code: str
+    city_name: Optional[str] = None
+    movie_id: Optional[str] = None  # source's id (e.g. BookMyShow event code ET00...)
+    movie_query: str  # what you typed; used for matching if movie_id is unknown
+    movie_name: Optional[str] = None
+    venue_ids: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    formats: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    language: Optional[str] = None
+    date_from: Optional[date] = None
+    date_to: Optional[date] = None
+    poll_seconds: Optional[int] = None  # override of the global default
+    active: bool = True
+    created_at: NaiveDatetime = Field(default_factory=now_ist)
+
+    # Status, updated by the poller
+    last_polled_at: Optional[NaiveDatetime] = None
+    # this watch's status: bookable (matching shows) / dates_open / not_open_yet / coming_soon / not_listed
+    last_movie_status: Optional[str] = None
+    last_show_count: Optional[int] = None
+    last_error: Optional[str] = None
+
+
+class Snapshot(SQLModel, table=True):
+    __tablename__ = "snapshots"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    watch_id: int = Field(index=True, foreign_key="watches.id", ondelete="CASCADE")
+    polled_at: NaiveDatetime = Field(default_factory=now_ist)
+    movie_status: str
+    show_keys: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    # dates on sale in the city (ISO strings); null for snapshots taken before this was recorded
+    open_dates: Optional[list[str]] = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    # {theatre id: [ISO dates on sale there]} for watched theatres playing the movie; null = not checked
+    venue_open_dates: Optional[dict[str, list[str]]] = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    shows: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+
+
+class ShowEvent(SQLModel, table=True):
+    __tablename__ = "show_events"
+    __table_args__ = (UniqueConstraint("dedupe_key"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    dedupe_key: str  # starts with "u<user_id>|" so each person gets their own alerts
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    # kept after the watch is deleted, so the alert history stays
+    watch_id: Optional[int] = Field(default=None, index=True, foreign_key="watches.id",
+                                    ondelete="SET NULL")
+    kind: str  # booking_opened / new_show
+    source: str
+    city_code: str
+    movie_id: Optional[str] = None
+    movie_name: str
+    venue_id: Optional[str] = None
+    venue_name: Optional[str] = None
+    show_datetime: Optional[NaiveDatetime] = None
+    format: Optional[str] = None
+    language: Optional[str] = None
+    booking_url: Optional[str] = None
+    detected_at: NaiveDatetime = Field(default_factory=now_ist, index=True)
+
+
+class NotificationLog(SQLModel, table=True):
+    __tablename__ = "notification_logs"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: Optional[int] = Field(default=None, index=True, foreign_key="users.id",
+                                   ondelete="CASCADE")
+    channel: str = "email"
+    kind: str  # digest / degraded / test / welcome
+    subject: str
+    event_ids: list[int] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    sent_at: NaiveDatetime = Field(default_factory=now_ist)
+    status: str  # sent / failed / skipped
+    error: Optional[str] = None
+
+
+class SourceHealth(SQLModel, table=True):
+    __tablename__ = "source_health"
+
+    source: str = Field(primary_key=True)
+    last_ok_at: Optional[NaiveDatetime] = None
+    last_error: Optional[str] = None
+    last_error_at: Optional[NaiveDatetime] = None
+    consecutive_failures: int = 0
+    backoff_until: Optional[NaiveDatetime] = None
+    degraded: bool = False
+    degraded_notified: bool = False

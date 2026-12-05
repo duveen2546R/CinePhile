@@ -1,0 +1,53 @@
+{
+ "meta": {
+  "event": {
+   "eventCode": "ET00000001",
+   "eventName": "Test Movie: Part One",
+   "bookButton": true,
+   "releaseDate": "Dec 17, 2026"
+  }
+ },
+ "bannerWidget": {
+  "pageCta": [
+   {
+    "ctaType": "bookTickets",
+    "isEnabled": true,
+    "phase": "postRelease",
+    "meta": {
+     "options": [
+      {
+       "language": "English",
+       "formats": [
+        {
+         "dimension": "2D",
+         "eventCode": "ET00000001"
+        },
+        {
+         "dimension": "IMAX 3D",
+         "eventCode": "ET00000002"
+        },
+        {
+         "dimension": "4DX 3D",
+         "eventCode": "ET00000003"
+        },
+        {
+         "dimension": "Select all",
+         "eventCode": "*"
+        }
+       ]
+      },
+      {
+       "language": "Hindi",
+       "formats": [
+        {
+         "dimension": "2D",
+         "eventCode": "ET00000011"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,46 @@
+# ---- secrets: never commit (database password, Brevo key)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- local databases
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# ---- Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+backend/.venv/
+
+# ---- Node / frontend build output
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# ---- logs
+*.log
+
+# ---- editors and OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# ---- local tool settings (paths specific to one machine)
+.claude/
+
+# Keep: backend/certs/prod-ca-2021.crt (Supabase's public CA, needed to verify the
+# database connection) and supabase/migrations/ (the database schema).

@@ -1,0 +1,66 @@
+"""App settings, read from environment variables or a .env file."""
+
+from pathlib import Path
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = BACKEND_DIR.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(ROOT_DIR / ".env", BACKEND_DIR / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Supabase Postgres connection string (Dashboard -> Connect -> Session pooler).
+    # Empty = a local SQLite file, handy for trying the app offline.
+    database_url: str = f"sqlite:///{BACKEND_DIR / 'cinephile.db'}"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _default_db(cls, v):
+        return v if v and str(v).strip() else f"sqlite:///{BACKEND_DIR / 'cinephile.db'}"
+
+    # Brevo transactional email (https://developers.brevo.com/reference/sendtransacemail)
+    brevo_api_key: str = ""
+    # Optional: also copy "a site is not responding" emails to this admin address
+    alert_email_to: str = ""
+    alert_email_from: str = ""  # must be a sender verified in your Brevo account
+    alert_email_from_name: str = "Cinephile Alerts"
+
+    # Polling
+    poll_seconds: int = 120  # default interval per watch
+    poll_min_seconds: int = 60  # floor, so a watch can never hammer a source
+    poll_jitter: float = 0.2  # +/- 20 % random jitter on every interval
+    source_min_interval_seconds: float = 4.0  # at most one request every N s per source
+    max_backoff_seconds: int = 1800  # 30 min cap on exponential backoff
+    failures_before_degraded: int = 3  # generic errors before the source is marked unhealthy
+
+    scheduler_enabled: bool = True
+    enable_fake_source: bool = True  # a demo source for trying the app without hitting real sites
+
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    # Keep-alive: ping our own public URL so a free Render instance never spins down
+    # (it sleeps after ~15 min without inbound traffic, which would stop all polling).
+    # Render sets RENDER_EXTERNAL_URL automatically; KEEPALIVE_URL overrides it.
+    keepalive_url: str = ""
+    render_external_url: str = ""
+    keepalive_seconds: int = 300
+
+    @property
+    def keepalive_target(self) -> str:
+        base = (self.keepalive_url or self.render_external_url).strip().rstrip("/")
+        return f"{base}/api/health" if base and not base.endswith("/api/health") else base
+
+    # Accounts
+    app_url: str = "http://localhost:5173"  # used for links in emails
+    session_days: int = 30
+    cookie_secure: bool = False  # set true when served over HTTPS
+
+
+settings = Settings()

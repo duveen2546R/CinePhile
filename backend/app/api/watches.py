@@ -1,0 +1,102 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import delete
+from sqlmodel import Session, col, select
+
+from ..auth import current_user
+from ..db import get_session
+from ..models import Snapshot, User, Watch
+from ..schemas import FILTER_FIELDS, WatchCreate, WatchUpdate
+from ..scheduler import interval_for, poller
+from ..sources import adapters
+
+router = APIRouter(prefix="/watches", tags=["watches"])
+
+
+def _owned(s: Session, watch_id: int, user: User) -> Watch:
+    w = s.get(Watch, watch_id)
+    if not w or w.user_id != user.id:
+        raise HTTPException(404, "watch not found")
+    return w
+
+
+def _out(w: Watch) -> dict:
+    d = w.model_dump(mode="json")
+    nxt = poller.next_run(w.id) if w.active else None
+    d["next_poll_at"] = nxt.isoformat() if nxt else None
+    d["interval_seconds"] = interval_for(w)
+    return d
+
+
+@router.get("")
+def list_watches(s: Session = Depends(get_session), user: User = Depends(current_user)):
+    q = select(Watch).where(Watch.user_id == user.id).order_by(col(Watch.id).desc())
+    return [_out(w) for w in s.exec(q).all()]
+
+
+@router.post("", status_code=201)
+def create_watch(body: WatchCreate, s: Session = Depends(get_session),
+                 user: User = Depends(current_user)):
+    if body.source not in adapters():
+        raise HTTPException(400, f"unknown source {body.source!r}")
+    w = Watch(**body.model_dump(), user_id=user.id)
+    w.formats = [f.strip() for f in w.formats if f.strip()]
+    s.add(w)
+    s.commit()
+    s.refresh(w)
+    poller.sync_jobs(run_now={w.id})
+    return _out(w)
+
+
+@router.get("/{watch_id}")
+def get_watch(watch_id: int, s: Session = Depends(get_session),
+              user: User = Depends(current_user)):
+    w = _owned(s, watch_id, user)
+    out = _out(w)
+    snap = s.exec(select(Snapshot).where(Snapshot.watch_id == watch_id)
+                  .order_by(col(Snapshot.id).desc()).limit(1)).first()
+    out["latest_shows"] = snap.shows if snap else []
+    return out
+
+
+@router.patch("/{watch_id}")
+def update_watch(watch_id: int, body: WatchUpdate, s: Session = Depends(get_session),
+                 user: User = Depends(current_user)):
+    w = _owned(s, watch_id, user)
+    changes = body.model_dump(exclude_unset=True)
+    rebaseline = any(k in FILTER_FIELDS and getattr(w, k) != v for k, v in changes.items())
+    for k, v in changes.items():
+        setattr(w, k, v)
+    if w.date_from and w.date_to and w.date_to < w.date_from:
+        raise HTTPException(422, "date_to is before date_from")
+    if rebaseline:
+        s.execute(delete(Snapshot).where(Snapshot.watch_id == watch_id))
+        w.last_polled_at = None
+    s.add(w)
+    s.commit()
+    s.refresh(w)
+    poller.sync_jobs(run_now={w.id} if (rebaseline or changes.get("active")) else None)
+    return _out(w)
+
+
+@router.delete("/{watch_id}", status_code=204)
+def delete_watch(watch_id: int, s: Session = Depends(get_session),
+                 user: User = Depends(current_user)):
+    w = _owned(s, watch_id, user)
+    s.execute(delete(Snapshot).where(Snapshot.watch_id == watch_id))
+    s.delete(w)
+    s.commit()
+    poller.sync_jobs()
+
+
+@router.post("/{watch_id}/poll")
+async def poll_now(watch_id: int, s: Session = Depends(get_session),
+                   user: User = Depends(current_user)):
+    _owned(s, watch_id, user)
+    r = await poller.poll_watch(watch_id, force=True)
+    if r.skipped == "watch not found":
+        raise HTTPException(404, "watch not found")
+    return {
+        "ok": r.ok, "error": r.error, "skipped": r.skipped, "baseline": r.baseline,
+        "movie_status": r.movie_status, "show_count": r.show_count,
+        "new_events": [e.model_dump(mode="json") for e in r.new_events],
+    }

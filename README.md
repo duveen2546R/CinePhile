@@ -1,0 +1,232 @@
+# Cinephile
+
+Get an email the moment tickets open for a movie in an Indian city. You can narrow
+it to particular theatres, formats (IMAX, 4DX, Dolby, ScreenX…), a language, and a
+date range.
+
+React (Vite + TypeScript) frontend, FastAPI backend, SQLite, Brevo for email.
+
+## Quick start
+
+```bash
+make install            # Python venv + npm packages
+cp .env.example .env    # then fill in DATABASE_URL (Supabase) and the Brevo settings
+make db-schema          # create the tables in Supabase (safe to re-run)
+make dev                # backend on :8000, UI on http://localhost:5173
+```
+
+### Database (Supabase)
+
+Cinephile stores everything in your Supabase project's Postgres database.
+
+1. In the Supabase dashboard open your project → **Connect** → **Session pooler** and copy
+   the connection string (`postgresql://postgres.<ref>:[YOUR-PASSWORD]@aws-…pooler.supabase.com:5432/postgres`).
+2. Put it in `.env` as `DATABASE_URL=…` with your database password filled in.
+3. Run `make db-schema`. It creates the tables from
+   [`supabase/migrations/20261205000000_initial_schema.sql`](supabase/migrations/20261205000000_initial_schema.sql)
+   and prints a check of each table. You can also paste that file into the Supabase
+   **SQL Editor** and press Run.
+
+| Table | What it holds |
+|---|---|
+| `users` | Accounts: email (lower-cased), name, scrypt password hash |
+| `auth_sessions` | Signed-in browsers: SHA-256 of the session token, expiry |
+| `watches` | Movie + city + optional theatres, formats, language, dates; last check status |
+| `snapshots` | The last 3 results per watch, used to spot new shows |
+| `show_events` | Every alert raised; a unique key stops duplicate alerts per user |
+| `notification_logs` | Every email attempt and whether it was sent |
+| `source_health` | Per ticketing site: last success, last error, backoff |
+
+Deleting a user deletes their sessions, watches, snapshots and alerts. Deleting a watch
+keeps its past alerts.
+
+**Certificate:** the connection to Supabase is fully verified (`sslmode=verify-full`) against
+Supabase's own certificate authority, `backend/certs/prod-ca-2021.crt`. That file came from
+Supabase and matches the root certificate Supabase's pooler presents. Without it, the
+app falls back to an encrypted but unverified connection.
+
+**Security:** only the backend uses these tables, over a direct Postgres connection.
+Row Level Security is on with no policies, and Supabase's `anon` and `authenticated`
+API roles have no access. So the public REST API can't read anything, including
+password hashes, even with your project's anon key. Keep `DATABASE_URL` secret: it
+contains your database password.
+
+Leave `DATABASE_URL` empty to run on a local SQLite file instead.
+
+Or run everything from one process: `make build`, then `make backend`, and open
+http://127.0.0.1:8000.
+
+Run the tests with `make test` (SQLite). To run them against the real schema on a
+**throwaway** Postgres database (they drop Cinephile's tables there, so never your
+Supabase project): `TEST_DATABASE_URL=postgresql://… make test`.
+
+### Accounts
+
+Open the app and choose **Create account**. Registering signs you in and sends a
+welcome email to your address. After that, your ticket alerts go to the same address.
+Each person sees only their own watches, alerts and live feed.
+
+* Passwords are hashed with scrypt, and never stored or logged in plain text.
+* Sessions use a random token in an httpOnly, SameSite=Lax cookie, valid for 30 days.
+  The database stores only a SHA-256 of the token.
+* After 8 wrong passwords for an email, sign-in for that email is paused for 15 minutes.
+* If you serve the app over HTTPS, set `COOKIE_SECURE=true`.
+
+If you ran an older version with SQLite, delete `backend/cinephile.db` before starting.
+The backend tells you if you need to.
+
+### Email (Brevo)
+
+1. Create an API key at Brevo → SMTP & API → API keys.
+2. Verify the address you send from (Brevo → Senders).
+3. Set `BREVO_API_KEY` and `ALERT_EMAIL_FROM` in `.env`. `ALERT_EMAIL_TO` is optional:
+   it's an admin address that also gets "site not responding" warnings.
+4. Restart the backend, sign in, and click **Send test email** under Alerts.
+
+Without a key the app still works, and each email is logged as "Not sent, email is off".
+
+Brevo blocks API calls from IP addresses it doesn't recognise. If emails fail with
+"Brevo blocked this computer's IP address", authorize the IP in Brevo → Security →
+Authorized IPs. Home IPv6 addresses can change, so you may need to do it again later.
+A Gmail address as the sender works, but a domain you control (authenticated in Brevo)
+lands in inboxes more reliably.
+
+## How it works
+
+```
+React ──REST──▶ FastAPI ──▶ SQLite
+  ▲               │
+  └── SSE ────────┤  APScheduler: one job per active watch (default every 120 s ± 20 %)
+                  │  source adapter → snapshot → diff against last snapshot → new events
+                  └▶ Brevo digest email + live push to the browser
+```
+
+* **Polling, not push.** No ticketing site announces releases. Each watch is checked
+  every couple of minutes, so an alert arrives within about one interval of the
+  release. Each site gets at most one request every 4 s, however many watches you have.
+* **No duplicate alerts.** The first check of a watch only records what's already on
+  sale. After that, each show is identified by (site, theatre, movie, date-time, format)
+  and alerts only once, ever. Shows found in the same check arrive in one email.
+* **Two kinds of alert:** *bookings opened* (a movie goes from "coming soon" to
+  bookable in your city) and *new show* (a show that matches your filters appears).
+* **Changing a watch's filters** starts a fresh baseline, so widening a filter doesn't
+  report old shows as new.
+* **When a site refuses requests** (403/429), the app backs off (doubling, up to 30 min),
+  marks the site "Not responding" in the UI, and sends one email about it. It does not
+  try to get around bot protection.
+* All times are IST.
+
+### Demo source
+
+`ENABLE_FAKE_SOURCE=true` adds a "Demo source (no real site)" option. Watch
+*Dune: Part Three* with the IMAX filter, wait for its first check, then click
+**Release a demo IMAX show** to see an alert end to end.
+
+## Ticketing sites
+
+### BookMyShow: built, but currently refused
+
+`backend/app/sources/bookmyshow.py` reads the same JSON the in.bookmyshow.com website
+loads, mapped in December 2026:
+
+| What | Endpoint |
+|---|---|
+| Movie status, plus language and format event codes | `/api/movies/v1/synopsis/init/dynamic?eventcode=ET…&regionCode=…` |
+| Showtimes, all theatres, one language and one date | `/api/movies-data/v5/showtimes-by-event/primary-dynamic?etCodes=*&dateCode=…&language=…` |
+| Movie lists (search) | `/explore/movies-<city>` and `/explore/upcoming-movies-<city>` HTML |
+| Cities | `/api/explore/v1/discover/regions` |
+
+**Current status:** BookMyShow's Cloudflare protection answers requests from the
+Python backend with HTTP 403, including the sitemaps its robots.txt lists for crawlers.
+So BookMyShow's movie and theatre lists can't be loaded either; the app says so. It serves the same data to a normal browser. The adapter
+reports this and backs off. Getting past the protection is deliberately out of scope.
+The parsing is covered by tests built on the response shapes, so the adapter works
+again if BookMyShow ever accepts these requests.
+
+In the UI you can paste a BookMyShow movie link (or its `ET…` code) instead of
+searching.
+
+### District: working (the default)
+
+`backend/app/sources/district.py` uses only ordinary public pages that district.in's
+robots.txt allows. It never sends URLs with query strings, which robots.txt forbids.
+
+| What | Where it comes from |
+|---|---|
+| All cities (~780, incl. Tirupati) | District's sitemap for search engines, `sitemap-cinema-city.xml` (cached 24 h) |
+| Theatres in a city, with amenities | `/movies/cinemas-in-<city>` (cached 6 h) |
+| Movies in a city (dropdown) | `/movies/<city>-movie-tickets` and `/movies/upcoming-movies-in-<city>`, from the pages' embedded data (titles, languages, release dates). Cached 15 min; a background job refreshes cities with active watches every 15 min, and the open page re-fetches every 10 min |
+| Shows | `/movies/<movie>-movie-tickets-in-<city>-MV<id>`, from the page's embedded JSON |
+
+The app's **Theatres** section lists every theatre in any city, with search, and the
+add-watch form lets you tick the theatres you want.
+
+| Dates on sale at a watched theatre | `/movies/cinema-CD<id>`, the theatre's own page (re-read at most every 90 s, up to 5 theatres per watch) |
+
+**Theatre watches:** a movie page only shows times for the first open date, but each
+theatre's own page lists every date on sale there. A watch with a theatre filter counts
+your date as open ("Booking open … at your theatre") when that date is on sale at your
+theatre, the movie is on sale in the city that day, and the theatre plays the movie.
+Your alert is sent then, even before the times are visible.
+
+**Limits of District's public pages:**
+* A movie page shows sessions only for the **first open date**, in the city's
+  **default language**. Other dates and languages need query-string URLs, which
+  robots.txt disallows. District alerts therefore cover *bookings opened* and *new
+  shows on the first open date*, not later dates or other languages.
+* A city's cinemas page lists at most 100 theatres. Delhi / NCR reaches that limit.
+  Theatres seen in your watches' showtimes are added to the list.
+
+## Deploying on Render
+
+* **Web service**, Python. Build command:
+  `pip install -r backend/requirements.txt && cd frontend && npm ci && npm run build`.
+  Start command:
+  `cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+  The backend serves the built UI itself, so it's one service on one URL.
+* **Region: Singapore.** It's the closest to India, both for Supabase (ap-south-1) and for
+  the ticketing sites.
+* **Environment variables:** the same as `.env` (`DATABASE_URL`, `BREVO_API_KEY`,
+  `ALERT_EMAIL_FROM`, …), plus `APP_URL=https://<your-service>.onrender.com` and
+  `COOKIE_SECURE=true`. Never commit `.env`. Do commit `backend/certs/prod-ca-2021.crt`,
+  which is needed for the verified Supabase connection.
+* **Staying awake:** the free plan stops an instance after ~15 minutes without incoming
+  traffic, and that also stops polling and alerts. The app pings its own public
+  `RENDER_EXTERNAL_URL/api/health` every 5 minutes, which counts as incoming traffic.
+  Render sets that variable for you. This uses about 744 of the free plan's 750
+  instance hours a month, so run only this one free service, or use a paid instance,
+  which never sleeps.
+* **Brevo:** emails now come from Render's IP addresses, not your home connection. In
+  Brevo → Security → Authorized IPs, turn IP blocking off, or add Render's outbound IPs
+  (shown in the Render dashboard under Connect → Outbound).
+* Run `make db-schema` from your machine whenever there's a new migration.
+
+## Running it continuously on a Mac
+
+Alerts only arrive while the backend runs and the Mac is awake. To stop it sleeping
+while plugged in:
+
+```bash
+caffeinate -s make backend
+```
+
+## Layout
+
+```
+backend/app/
+  main.py          FastAPI app; starts the scheduler; serves frontend/dist if built
+  config.py        settings from .env
+  db.py            Supabase/Postgres or SQLite engine; checks the schema at startup
+  auth.py          password hashing, session cookies, current_user
+  models.py        User, AuthSession, Watch, Snapshot, ShowEvent, NotificationLog, SourceHealth
+  diff.py          filters + snapshot diff (pure functions)
+  scheduler.py     polling, dedupe, backoff, source health
+  sources/         base.py (contract), district.py, bookmyshow.py, fake.py
+  notify/          email.py (Brevo + templates), bus.py (SSE pub/sub), service.py
+  api/             auth, watches, events (+ /events/stream SSE), sources, settings
+backend/scripts/apply_schema.py   make db-schema / make db-check
+supabase/migrations/              the database schema (source of truth on Supabase)
+backend/tests/     diff, BookMyShow parsing, accounts, schema, full pipeline with the demo source
+frontend/src/      App.tsx, api.ts, components/Type.tsx (wordmark, slab type), Pickers.tsx,
+                   pages/Auth.tsx, Watches.tsx, Shows.tsx, Theatres.tsx, Alerts.tsx, styles.css
+```

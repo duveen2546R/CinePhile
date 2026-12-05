@@ -1,0 +1,257 @@
+"""Alert emails through the Brevo transactional API."""
+
+from __future__ import annotations
+
+import asyncio
+import html
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Protocol
+
+import httpx
+
+from ..config import settings
+from ..models import ShowEvent
+from ..timeutil import fmt_ist
+
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+class EmailNotConfigured(Exception):
+    pass
+
+
+@dataclass
+class EmailMessage:
+    subject: str
+    html: str
+    text: str
+    to: list[str] = field(default_factory=list)
+
+
+class EmailSender(Protocol):
+    async def send(self, msg: EmailMessage) -> None: ...
+
+
+class BrevoEmailSender:
+    def __init__(self, api_key: str, sender: str, sender_name: str,
+                 client: httpx.AsyncClient | None = None, retries: int = 2):
+        self.api_key = api_key
+        self.sender = sender
+        self.sender_name = sender_name
+        self.client = client
+        self.retries = retries
+
+    def configured(self) -> bool:
+        return bool(self.api_key and self.sender)
+
+    async def send(self, msg: EmailMessage) -> None:
+        if not self.configured():
+            raise EmailNotConfigured(
+                "Set BREVO_API_KEY and ALERT_EMAIL_FROM in .env to send email"
+            )
+        if not msg.to:
+            raise ValueError("email has no recipients")
+        payload = {
+            "sender": {"email": self.sender, "name": self.sender_name},
+            "to": [{"email": addr} for addr in msg.to],
+            "subject": msg.subject,
+            "htmlContent": msg.html,
+            "textContent": msg.text,
+        }
+        headers = {"api-key": self.api_key, "accept": "application/json",
+                   "content-type": "application/json"}
+        last: Exception | None = None
+        for attempt in range(self.retries + 1):
+            try:
+                if self.client is not None:
+                    r = await self.client.post(BREVO_URL, json=payload, headers=headers)
+                else:
+                    async with httpx.AsyncClient(timeout=15) as c:
+                        r = await c.post(BREVO_URL, json=payload, headers=headers)
+                if r.status_code < 300:
+                    return
+                last = RuntimeError(_explain_brevo_error(r.status_code, r.text))
+                if 400 <= r.status_code < 500 and r.status_code != 429:
+                    break  # bad key / unverified sender: retrying will not help
+            except httpx.HTTPError as e:
+                last = e
+            await asyncio.sleep(1.5 * (attempt + 1))
+        raise last or RuntimeError("Brevo send failed")
+
+
+def _explain_brevo_error(status: int, body: str) -> str:
+    """Turn Brevo's common refusals into something you can act on."""
+    low = body.lower()
+    if "unrecognised ip" in low or "unrecognized ip" in low:
+        return ("Brevo blocked this computer's IP address. In Brevo go to Security -> Authorized IPs "
+                "and authorize it (Brevo's own email about the blocked attempt has a one-click link), or "
+                "turn off IP blocking there, since home IPv6 addresses change. "
+                f"Brevo HTTP {status}.")
+    if "not authorized for resource" in low and "transactional" in low:
+        return ("Brevo says this API key isn't allowed to send transactional emails. In Brevo -> "
+                "SMTP & API -> API keys, give the key the 'Transactional emails' permission (or create a "
+                "new key with full access) and put it in BREVO_API_KEY. If transactional email isn't "
+                f"activated on the account yet, Brevo asks you to activate it there. Brevo HTTP {status}.")
+    if status == 401 or "key not found" in low:
+        return f"Brevo rejected the API key; check BREVO_API_KEY in .env. Brevo HTTP {status}."
+    if "sender" in low and ("not valid" in low or "not verified" in low or "invalid" in low):
+        return ("Brevo doesn't accept ALERT_EMAIL_FROM as a sender; verify it in Brevo -> Senders, "
+                f"Domains & Dedicated IPs. Brevo HTTP {status}.")
+    return f"Brevo HTTP {status}: {body[:300]}"
+
+
+@dataclass
+class RecordingSender:
+    """Keeps messages in memory instead of sending them (tests)."""
+
+    sent: list[EmailMessage] = field(default_factory=list)
+
+    async def send(self, msg: EmailMessage) -> None:
+        self.sent.append(msg)
+
+
+_sender: EmailSender | None = None
+
+
+def get_sender() -> EmailSender:
+    global _sender
+    if _sender is None:
+        _sender = BrevoEmailSender(
+            settings.brevo_api_key, settings.alert_email_from, settings.alert_email_from_name,
+        )
+    return _sender
+
+
+def set_sender(sender: EmailSender | None) -> None:
+    global _sender
+    _sender = sender
+
+
+def email_configured() -> bool:
+    s = get_sender()
+    return s.configured() if isinstance(s, BrevoEmailSender) else True
+
+
+# --------------------------------------------------------------------------- templates
+
+_e = html.escape
+
+
+def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None = None) -> EmailMessage:
+    def on(e: ShowEvent) -> str:
+        return f" for {e.show_datetime:%a %d %b}" if e.show_datetime else ""
+
+    opened = [e for e in events if e.kind == "booking_opened"]
+    shows = sorted((e for e in events if e.kind == "new_show"),
+                   key=lambda e: (e.movie_name, e.venue_name or "", e.show_datetime))
+    movie = events[0].movie_name
+    movies = sorted({e.movie_name for e in events})
+    where = f" in {city_name}" if city_name else ""
+
+    if opened and not shows:
+        subject = f"🎟️ Bookings open: {movie}{where}{on(opened[0])}"
+    elif len(shows) == 1 and len(movies) == 1:
+        s = shows[0]
+        subject = (f"🎟️ {s.movie_name} – {s.format} at {s.venue_name}, "
+                   f"{s.show_datetime:%a %d %b %I:%M %p}")
+    else:
+        subject = f"🎟️ {len(shows)} new show{'s' if len(shows) != 1 else ''}: {', '.join(movies)}{where}"
+
+    text_lines: list[str] = []
+    rows: list[str] = []
+    for e in opened:
+        text_lines.append(f"BOOKINGS OPEN: {e.movie_name}{where}{on(e)} {e.booking_url or ''}".strip())
+    by_venue: dict[str, list[ShowEvent]] = defaultdict(list)
+    for s in shows:
+        by_venue[f"{s.movie_name} @ {s.venue_name}"].append(s)
+    for title, items in by_venue.items():
+        text_lines.append(f"\n{title}")
+        rows.append(
+            f'<tr><td colspan="4" style="padding:14px 0 4px;font-weight:600;font-size:15px">'
+            f"{_e(title)}</td></tr>"
+        )
+        for s in items:
+            when = fmt_ist(s.show_datetime) if s.show_datetime else ""
+            text_lines.append(f"  {when} | {s.format} | {s.language or ''} | {s.booking_url or ''}")
+            link = (f'<a href="{_e(s.booking_url)}" style="color:#c2185b">Book now</a>'
+                    if s.booking_url else "")
+            rows.append(
+                "<tr>"
+                f'<td style="padding:4px 12px 4px 0">{_e(when)}</td>'
+                f'<td style="padding:4px 12px 4px 0"><b>{_e(s.format or "")}</b></td>'
+                f'<td style="padding:4px 12px 4px 0">{_e(s.language or "")}</td>'
+                f'<td style="padding:4px 0">{link}</td>'
+                "</tr>"
+            )
+
+    opened_html = "".join(
+        f'<p style="font-size:16px;margin:0 0 12px"><b>Bookings are open</b> for '
+        f"<b>{_e(e.movie_name)}</b>{_e(where)}{_e(on(e))}."
+        + (f' <a href="{_e(e.booking_url)}" style="color:#c2185b">Open on {_e(e.source)}</a>'
+           if e.booking_url else "")
+        + "</p>"
+        for e in opened
+    )
+    table = (f'<table style="border-collapse:collapse;font-size:14px">{"".join(rows)}</table>'
+             if rows else "")
+    body = (
+        '<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#222;max-width:640px">'
+        '<h2 style="margin:0 0 12px">Cinephile alert</h2>'
+        f"{opened_html}{table}"
+        '<p style="color:#888;font-size:12px;margin-top:20px">All times IST. '
+        "Sent by your local Cinephile tracker.</p></div>"
+    )
+    return EmailMessage(subject=subject, html=body, text="\n".join(text_lines).strip(), to=to)
+
+
+def render_degraded(source: str, error: str, backoff_minutes: int, to: list[str]) -> EmailMessage:
+    subject = f"⚠️ Cinephile: {source} is not responding"
+    text = (f"{source} keeps refusing or failing requests:\n{error}\n\n"
+            f"Polling will retry with backoff (next try in about {backoff_minutes} min). "
+            "You will not get alerts from this source until it recovers.")
+    body = ('<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif">'
+            f"<h3>{_e(source)} is not responding</h3><p><code>{_e(error)}</code></p>"
+            f"<p>Polling will retry with backoff (next try in about {backoff_minutes} min). "
+            "You will not get alerts from this source until it recovers.</p></div>")
+    return EmailMessage(subject, body, text, to)
+
+
+def render_test(to: str) -> EmailMessage:
+    return EmailMessage(
+        subject="✅ Cinephile test email",
+        html="<p>Your Cinephile alerts are set up. Ticket alerts will arrive at this address.</p>",
+        text="Your Cinephile alerts are set up. Ticket alerts will arrive at this address.",
+        to=[to],
+    )
+
+
+def render_welcome(name: str, to: str, app_url: str) -> EmailMessage:
+    first = name.split()[0] if name.strip() else "there"
+    text = (
+        f"Hi {first},\n\n"
+        "Your Cinephile account is ready.\n\n"
+        "Add a watch for any movie in your city and we'll email you here the moment tickets "
+        "open for the shows you care about: the theatres, formats (IMAX, 4DX, Dolby…), "
+        "language and dates you pick.\n\n"
+        f"Add your first watch: {app_url}\n\n"
+        "You're getting this because this address was used to sign up for Cinephile. "
+        "If that wasn't you, you can ignore this email."
+    )
+    body = (
+        '<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#000;max-width:560px">'
+        '<div style="background:#eeaaa7;padding:28px 24px">'
+        '<h1 style="margin:0;font-size:40px;letter-spacing:-0.02em">Welcome to Cinephile</h1></div>'
+        '<div style="padding:24px">'
+        f"<p style=\"font-size:17px\">Hi {_e(first)}, your account is ready.</p>"
+        '<p style="font-size:16px;line-height:1.5">Add a watch for any movie in your city and '
+        "we'll email you here the moment tickets open for the shows you care about: the "
+        "theatres, formats (IMAX, 4DX, Dolby…), language and dates you pick.</p>"
+        f'<p><a href="{_e(app_url)}" style="display:inline-block;background:#000;color:#eeaaa7;'
+        'padding:12px 22px;font-weight:700;text-decoration:none;border-radius:4px">'
+        "Add your first watch</a></p>"
+        '<p style="color:#666;font-size:12px;margin-top:28px">You\'re getting this because this '
+        "address was used to sign up for Cinephile. If that wasn't you, you can ignore this email.</p>"
+        "</div></div>"
+    )
+    return EmailMessage("Welcome to Cinephile 🎟️", body, text, [to])
