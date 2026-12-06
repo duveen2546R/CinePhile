@@ -56,6 +56,7 @@ class Show:
     booking_url: Optional[str] = None
     availability: Optional[str] = None  # e.g. "available", "filling fast", "sold out"
     screen: Optional[str] = None
+    screen_label: Optional[str] = None  # the site's premium name for the screen, e.g. "BIGPIX"
 
     def key(self, source: str) -> str:
         """Identity of a show. Used for diffing and for never alerting twice."""
