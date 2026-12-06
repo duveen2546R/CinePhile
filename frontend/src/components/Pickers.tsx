@@ -381,7 +381,7 @@ export function MoviePicker({
       ) : (
         <span className="hint">
           {value ? `Watching ${value.name} (${value.id}). ` : ""}
-          {updatedAt ? `List updated ${fmtAgo(updatedAt)}, refreshes every 10 min. ` : ""}
+          {updatedAt ? `List updated ${fmtAgo(updatedAt)}, refreshed every 12 hours. ` : ""}
           {!loading && (
             <button type="button" className="inline-link" onClick={() => load(true)}>
               Refresh now

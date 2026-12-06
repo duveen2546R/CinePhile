@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -12,6 +13,7 @@ from ..notify.service import send_and_log
 from ..sources import adapters, get_adapter
 from ..sources.base import SourceError
 from ..sources.fake import FakeAdapter
+from ..lists import get_list, iso
 from ..theatres import known_screens, record_screens
 
 router = APIRouter(tags=["sources"], dependencies=[Depends(current_user)])
@@ -42,50 +44,55 @@ def list_sources(s: Session = Depends(get_session)):
 
 
 @router.get("/sources/{name}/cities")
-async def cities(name: str):
+async def cities(name: str, s: Session = Depends(get_session)):
+    """From the database (refreshed every 12 hours); downloaded once if not stored yet."""
     try:
-        return [asdict(c) for c in await _adapter(name).list_cities()]
+        return (await get_list(s, _adapter(name), name, "cities")).items
     except SourceError as e:
         raise _bad_gateway(e)
+
+
+_ORDER = {"bookable": 0, "listed": 0, "coming_soon": 1}
+
+
+def _sorted_movies(items: list[dict]) -> list[dict]:
+    return sorted(items, key=lambda m: (_ORDER.get(m.get("status"), 2),
+                                        (m.get("release_date") or "") if m.get("status") == "coming_soon" else "",
+                                        (m.get("name") or "").lower()))
 
 
 @router.get("/sources/{name}/movies")
-async def movies(name: str, city: str, q: str = ""):
+async def movies(name: str, city: str, q: str = "", s: Session = Depends(get_session)):
     try:
-        return [asdict(m) for m in await _adapter(name).search_movies(city, q)]
+        row = await get_list(s, _adapter(name), name, "movies", city)
     except SourceError as e:
         raise _bad_gateway(e)
+    q = q.lower().strip()
+    return [m for m in _sorted_movies(row.items)
+            if not q or q in (m.get("name") or "").lower() or q == (m.get("id") or "").lower()]
 
 
 @router.get("/sources/{name}/movie-list")
-async def movie_list(name: str, city: str, refresh: bool = False):
-    """Every movie the site lists for the city, for the dropdown. Cached for up to 15 min
-    (a background job keeps cities with active watches fresh); refresh=true forces a reload."""
+async def movie_list(name: str, city: str, refresh: bool = False, s: Session = Depends(get_session)):
+    """Every movie the site lists for the city, for the dropdown. Read from the database,
+    which a background job refreshes every 12 hours; refresh=true downloads it live now."""
     try:
-        fetched_at, movies = await _adapter(name).list_movies(city, max_age=0 if refresh else 900)
+        row = await get_list(s, _adapter(name), name, "movies", city, refresh=refresh)
     except SourceError as e:
         raise _bad_gateway(e)
-    order = {"bookable": 0, "listed": 0, "coming_soon": 1}
-    movies = sorted(movies, key=lambda m: (order.get(m.status, 2),
-                                           m.release_date.isoformat() if m.status == "coming_soon" and m.release_date else "",
-                                           m.name.lower()))
-    from datetime import datetime
-    from ..timeutil import IST
-    return {
-        "updated_at": datetime.fromtimestamp(fetched_at, IST).replace(tzinfo=None, microsecond=0).isoformat(),
-        "movies": [asdict(m) for m in movies],
-    }
+    return {"updated_at": iso(row.fetched_at), "movies": _sorted_movies(row.items)}
 
 
 @router.get("/sources/{name}/venues")
-async def venues(name: str, city: str, s: Session = Depends(get_session),
+async def venues(name: str, city: str, refresh: bool = False, s: Session = Depends(get_session),
                  user: User = Depends(current_user)):
-    """Venues from the source plus every venue seen in this city's recent showtimes."""
+    """Theatres from the database (refreshed every 12 hours), plus any theatre seen in this
+    city's recent showtimes."""
     found: dict[str, dict] = {}
     error: SourceError | None = None
     try:
-        for v in await _adapter(name).list_venues(city):
-            found[v.id] = asdict(v)
+        for v in (await get_list(s, _adapter(name), name, "venues", city, refresh=refresh)).items:
+            found[v["id"]] = v
     except SourceError as e:
         error = e
     watch_ids = s.exec(select(Watch.id).where(Watch.source == name, Watch.city_code == city,
@@ -112,19 +119,29 @@ async def watch_options(name: str, city: str, movie: str = "", venues: str = "",
     venue_ids = [v for v in venues.split(",") if v.strip()][:5]
     theatre_langs: set[str] = set()
     live_error: SourceError | None = None
-    for vid in venue_ids:
-        try:
-            found, langs, vname = await a.theatre_options(vid)
-        except SourceError as e:  # stored screens still answer
-            live_error = e
+
+    async def no_languages() -> list[str]:
+        return []
+
+    # Every theatre page and the movie page at once, instead of one after another.
+    answers = await asyncio.gather(*(a.theatre_options(vid) for vid in venue_ids),
+                                   a.movie_languages(city, movie) if movie else no_languages(),
+                                   return_exceptions=True)
+    for vid, got in zip(venue_ids, answers[:-1]):
+        if isinstance(got, SourceError):  # stored screens still answer
+            live_error = got
             continue
+        if isinstance(got, BaseException):
+            raise got
+        found, langs, vname = got
         theatre_langs |= set(langs)
         record_screens(s, name, vid, vname, found)
     screens = known_screens(s, name, venue_ids)
-    try:
-        movie_langs = await a.movie_languages(city, movie) if movie else []
-    except SourceError as e:
-        live_error, movie_langs = e, []
+    movie_langs = answers[-1]
+    if isinstance(movie_langs, SourceError):
+        live_error, movie_langs = movie_langs, []
+    elif isinstance(movie_langs, BaseException):
+        raise movie_langs
     if live_error and not screens and not movie_langs:
         raise _bad_gateway(live_error)
     return {"languages": movie_langs or sorted(theatre_langs), "screens": screens}

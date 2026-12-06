@@ -25,8 +25,10 @@ first. Nothing else uses a query string, and _get only sends one when asked to.
 
 from __future__ import annotations
 
+import asyncio
 import html
 import json
+import logging
 import re
 import time
 from dataclasses import replace
@@ -64,6 +66,12 @@ POPULAR = [
     "tirupati", "coimbatore", "indore",
 ]
 CITY_NAMES = {"new-delhi": "Delhi / NCR", "vizag": "Vizag (Visakhapatnam)", "bengaluru": "Bengaluru"}
+
+log = logging.getLogger("cinephile.district")
+
+# Pages a person is waiting on in the watch form (lists, screens, languages) use their own,
+# shorter gap, so they never queue behind the background watch checks' 4-second gap.
+BROWSE_INTERVAL = 1.0
 
 CITIES_TTL = 24 * 3600
 VENUES_TTL = 6 * 3600
@@ -325,7 +333,11 @@ class DistrictAdapter:
     label = "District"
 
     def __init__(self, min_interval: float = 4.0, client: httpx.AsyncClient | None = None):
-        self.throttle = Throttle(min_interval)
+        self.throttle = Throttle(min_interval)  # background watch checks
+        self.browse_throttle = Throttle(min(BROWSE_INTERVAL, min_interval))  # someone is waiting
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._refreshing: set[str] = set()
+        self._tasks: set[asyncio.Task] = set()
         self.client = client or httpx.AsyncClient(
             timeout=httpx.Timeout(25.0, connect=10.0),
             follow_redirects=True,
@@ -338,10 +350,11 @@ class DistrictAdapter:
         self._cinema_days: dict[tuple[str, str], tuple[float, tuple[set, list[Show]]]] = {}
         self._first_pages: dict[str, tuple[float, tuple[set, list[Show]]]] = {}
 
-    async def _get(self, url: str, *, dated_theatre_page: bool = False) -> tuple[int, str]:
+    async def _get(self, url: str, *, dated_theatre_page: bool = False,
+                   browse: bool = False) -> tuple[int, str]:
         if "?" in url and not dated_theatre_page:
             raise ValueError("only the dated theatre page may use a query string")
-        async with self.throttle:
+        async with (self.browse_throttle if browse else self.throttle):
             try:
                 r = await self.client.get(url, headers={"Accept": "text/html,application/xml"})
             except httpx.HTTPError as e:
@@ -355,10 +368,42 @@ class DistrictAdapter:
             raise SourceError(f"HTTP {r.status_code} from District", status_code=r.status_code)
         return r.status_code, r.text
 
+    # ---- lists for the watch form: cached, served stale while refreshing, one download
+    #      per key even when several people ask at once.
+
+    def _lock(self, key: str) -> asyncio.Lock:
+        return self._locks.setdefault(key, asyncio.Lock())
+
+    def _refresh_later(self, key: str, load) -> None:
+        """Refresh an expired list in the background; the caller gets the cached copy now."""
+        if key in self._refreshing:
+            return
+        self._refreshing.add(key)
+
+        async def run():
+            try:
+                async with self._lock(key):
+                    await load()
+            except Exception as e:  # noqa: BLE001 - the stale copy stays in use
+                log.info("background refresh of %s failed: %s", key, e)
+            finally:
+                self._refreshing.discard(key)
+
+        task = asyncio.get_running_loop().create_task(run())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
     async def list_cities(self) -> list[City]:
         if self._cities and time.monotonic() - self._cities[0] < CITIES_TTL:
             return self._cities[1]
-        status, xml = await self._get(CITY_SITEMAP)
+        if self._cities:
+            self._refresh_later("cities", self._load_cities)
+            return self._cities[1]
+        async with self._lock("cities"):
+            return self._cities[1] if self._cities else await self._load_cities()
+
+    async def _load_cities(self) -> list[City]:
+        status, xml = await self._get(CITY_SITEMAP, browse=True)
         cities = parse_city_sitemap(xml) if status == 200 else []
         if not cities:
             raise SourceError(f"District's city list is unavailable (HTTP {status})")
@@ -369,26 +414,47 @@ class DistrictAdapter:
         cached = self._venues.get(city_code)
         if cached and time.monotonic() - cached[0] < VENUES_TTL:
             return cached[1]
-        status, page = await self._get(f"{BASE_URL}/movies/cinemas-in-{slugify(city_code)}")
-        if status == 404:
-            return []
-        venues = parse_cinemas_page(page)
+        key = f"venues:{city_code}"
+        if cached:
+            self._refresh_later(key, lambda: self._load_venues(city_code))
+            return cached[1]
+        async with self._lock(key):
+            cached = self._venues.get(city_code)
+            return cached[1] if cached else await self._load_venues(city_code)
+
+    async def _load_venues(self, city_code: str) -> list[Venue]:
+        status, page = await self._get(f"{BASE_URL}/movies/cinemas-in-{slugify(city_code)}", browse=True)
+        venues = [] if status == 404 else parse_cinemas_page(page)
         self._venues[city_code] = (time.monotonic(), venues)
         return venues
 
     async def list_movies(self, city_code: str, max_age: float = MOVIES_TTL) -> tuple[float, list[Movie]]:
         """Everything District lists for the city: in theatres (incl. advance booking) and
-        coming soon. Cached; returns (fetched_at wall-clock epoch, movies)."""
+        coming soon. Cached; returns (fetched_at wall-clock epoch, movies). An expired list is
+        returned at once and refreshed in the background; max_age=0 forces a fresh download."""
         city = slugify(city_code)
         cached = self._movies.get(city)
         if cached and time.time() - cached[0] < max_age:
             return cached
-        status, page = await self._get(f"{BASE_URL}/movies/{city}-movie-tickets")
-        showing = [] if status == 404 else (parse_movie_rails(page, BOOKABLE) or parse_city_movies(page, city))
-        upcoming: list[Movie] = []
-        status, page = await self._get(f"{BASE_URL}/movies/upcoming-movies-in-{city}")
-        if status != 404:
-            upcoming = parse_movie_rails(page, COMING_SOON)
+        key = f"movies:{city}"
+        if cached and max_age > 0:
+            self._refresh_later(key, lambda: self._load_movies(city))
+            return cached
+        async with self._lock(key):
+            cached = self._movies.get(city)
+            if cached and max_age > 0 and time.time() - cached[0] < max_age:
+                return cached
+            return await self._load_movies(city)
+
+    async def _load_movies(self, city: str) -> tuple[float, list[Movie]]:
+        # Both pages at once (still spaced by the browse gap).
+        (s1, showing_page), (s2, upcoming_page) = await asyncio.gather(
+            self._get(f"{BASE_URL}/movies/{city}-movie-tickets", browse=True),
+            self._get(f"{BASE_URL}/movies/upcoming-movies-in-{city}", browse=True),
+        )
+        showing = [] if s1 == 404 else (parse_movie_rails(showing_page, BOOKABLE)
+                                        or parse_city_movies(showing_page, city))
+        upcoming = [] if s2 == 404 else parse_movie_rails(upcoming_page, COMING_SOON)
         seen = {m.id for m in showing}
         movies = showing + [m for m in upcoming if m.id not in seen]
         entry = (time.time(), movies)
@@ -499,7 +565,7 @@ class DistrictAdapter:
             dates, shows = cached[1]
         else:
             page_url = f"{BASE_URL}/movies/cinema-CD{cinema_id}"
-            status, page = await self._get(page_url)
+            status, page = await self._get(page_url, browse=True)
             dates, shows = parse_cinema_day(page, cinema_id, booking_url=page_url) if status == 200 else (set(), [])
             self._first_pages[str(cinema_id)] = (time.monotonic(), (dates, shows))
         langs = sorted({s.language for s in shows if s.language})
@@ -508,7 +574,7 @@ class DistrictAdapter:
     async def movie_languages(self, city_code: str, movie_id: str) -> list[str]:
         """Every language version District lists for a movie in a city."""
         city = slugify(city_code)
-        status, page = await self._get(f"{BASE_URL}/movies/movie-movie-tickets-in-{city}-{movie_id}")
+        status, page = await self._get(f"{BASE_URL}/movies/movie-movie-tickets-in-{city}-{movie_id}", browse=True)
         if status != 200:
             return []
         m = _NEXT_DATA_RE.search(page)

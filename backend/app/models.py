@@ -129,6 +129,18 @@ class ShowEvent(SQLModel, table=True):
     detected_at: NaiveDatetime = Field(default_factory=now_ist, index=True)
 
 
+class SourceList(SQLModel, table=True):
+    """A site's city / movie / theatre list for the watch form (see app/lists.py)."""
+
+    __tablename__ = "source_lists"
+
+    source: str = Field(primary_key=True)
+    kind: str = Field(primary_key=True)  # cities / movies / venues
+    key: str = Field(primary_key=True)   # city code; "" for the city list
+    items: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    fetched_at: NaiveDatetime = Field(default_factory=now_ist)
+
+
 class TheatreScreen(SQLModel, table=True):
     """A screen seen at a theatre, remembered across checks (see app/theatres.py)."""
 

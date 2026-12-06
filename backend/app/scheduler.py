@@ -166,9 +166,11 @@ class Poller:
                                        id="keepalive", coalesce=True, max_instances=1,
                                        next_run_time=datetime.now(IST) + timedelta(seconds=30))
                 log.info("keep-alive: pinging %s every %ss", settings.keepalive_target, settings.keepalive_seconds)
-            self.scheduler.add_job(self.refresh_movie_lists, IntervalTrigger(minutes=15, timezone=IST),
-                                   id="movie-lists", coalesce=True, max_instances=1,
-                                   next_run_time=datetime.now(IST) + timedelta(seconds=20))
+            # City, movie and theatre lists for the watch form live in the database; any
+            # list older than 12 hours is re-downloaded. Checked every 30 minutes.
+            self.scheduler.add_job(self.refresh_lists, IntervalTrigger(minutes=30, timezone=IST),
+                                   id="source-lists", coalesce=True, max_instances=1,
+                                   next_run_time=datetime.now(IST) + timedelta(seconds=60))
 
     async def keepalive(self) -> bool:
         """Request our own public health URL. It goes out through Render's edge like a
@@ -185,25 +187,18 @@ class Poller:
             log.warning("keep-alive ping to %s failed: %s", url, e)
             return False
 
-    async def refresh_movie_lists(self) -> None:
-        """Keep each city's movie dropdown current: new releases, advance bookings, removals."""
-        with Session(db.engine) as s:
-            pairs = set(s.exec(select(Watch.source, Watch.city_code)
-                               .where(Watch.active == True)).all())  # noqa: E712
-        for source, city in sorted(pairs):
-            adapter = get_adapter(source)
-            if adapter is None or source == "fake":
-                continue
-            h = None
-            with Session(db.engine) as s:
-                h = s.get(SourceHealth, source)
-                if h and h.backoff_until and h.backoff_until > now_ist():
-                    continue
-            try:
-                async with self._source_locks[source]:
-                    await adapter.list_movies(city, max_age=0)
-            except Exception as e:  # noqa: BLE001 - a list refresh must never break polling
-                log.info("movie list refresh failed for %s/%s: %s", source, city, e)
+    async def refresh_lists(self) -> int:
+        """Re-download stored city / movie / theatre lists older than 12 hours."""
+        from .lists import refresh_stale
+        from .sources import adapters
+        try:
+            n = await refresh_stale(db.engine, adapters())
+        except Exception as e:  # noqa: BLE001 - a list refresh must never break polling
+            log.info("list refresh failed: %s", e)
+            return 0
+        if n:
+            log.info("refreshed %s stored lists", n)
+        return n
 
     def shutdown(self) -> None:
         if self.scheduler.running:
