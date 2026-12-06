@@ -35,3 +35,26 @@ def test_models_match_the_supabase_schema(fresh_db):
         assert set(in_db) == set(table.columns.keys()), name
         for col in table.columns:
             assert in_db[col.name]["nullable"] == col.nullable or col.primary_key, f"{name}.{col.name}"
+
+
+def test_empty_snapshot_dates_are_sql_null():
+    """None must reach the database as SQL NULL: Supabase's checks reject JSON null."""
+    from sqlalchemy import text
+    from sqlmodel import Session
+
+    from app import db
+    from app.models import Snapshot, User, Watch
+
+    with Session(db.engine) as s:
+        u = User(email="n@example.test", name="N", password_hash="x")
+        s.add(u)
+        s.commit()
+        w = Watch(user_id=u.id, source="fake", city_code="MUMBAI", movie_query="Dune")
+        s.add(w)
+        s.commit()
+        s.add(Snapshot(watch_id=w.id, movie_status="bookable", open_dates=None,
+                       venue_open_dates=None, venue_likely_dates=None))
+        s.commit()
+        row = s.execute(text("select open_dates is null, venue_open_dates is null, venue_likely_dates is null "
+                             "from snapshots")).one()
+    assert tuple(bool(x) for x in row) == (True, True, True)

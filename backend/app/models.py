@@ -17,6 +17,9 @@ from .timeutil import now_ist
 
 # jsonb on Postgres (Supabase), plain JSON on SQLite (tests)
 JSONType = JSON().with_variant(JSONB(), "postgresql")
+# For nullable JSON columns: Python None must be stored as SQL NULL, not the JSON value
+# null. Supabase's checks ("x is null or jsonb_typeof(x) = 'object'") reject JSON null.
+NullableJSONType = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
 
 
 class User(SQLModel, table=True):
@@ -80,11 +83,11 @@ class Snapshot(SQLModel, table=True):
     movie_status: str
     show_keys: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
     # dates on sale in the city (ISO strings); null for snapshots taken before this was recorded
-    open_dates: Optional[list[str]] = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    open_dates: Optional[list[str]] = Field(default=None, sa_column=Column(NullableJSONType, nullable=True))
     # {theatre id: [ISO dates on sale there]} for watched theatres playing the movie; null = not checked
-    venue_open_dates: Optional[dict[str, list[str]]] = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    venue_open_dates: Optional[dict[str, list[str]]] = Field(default=None, sa_column=Column(NullableJSONType, nullable=True))
     # {theatre id: [ISO dates]} for watched theatres not confirmed to play the movie
-    venue_likely_dates: Optional[dict[str, list[str]]] = Field(default=None, sa_column=Column(JSONType, nullable=True))
+    venue_likely_dates: Optional[dict[str, list[str]]] = Field(default=None, sa_column=Column(NullableJSONType, nullable=True))
     shows: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
 
 
