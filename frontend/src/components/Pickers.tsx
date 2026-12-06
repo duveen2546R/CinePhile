@@ -55,7 +55,16 @@ export function CityPicker({
           setActive(0);
           e.currentTarget.select();
         }}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onBlur={() => {
+          // A typed city counts without clicking it: an exact name, or the only match.
+          const q = (query ?? "").trim().toLowerCase();
+          if (q) {
+            const exact = cities.find((c) => c.name.toLowerCase() === q || c.code.toLowerCase() === q);
+            const only = matches.length === 1 ? matches[0] : undefined;
+            if (exact ?? only) pick((exact ?? only)!);
+          }
+          setTimeout(() => setOpen(false), 150);
+        }}
         onChange={(e) => {
           setQuery(e.target.value);
           setOpen(true);
@@ -70,7 +79,7 @@ export function CityPicker({
             e.preventDefault();
             setOpen(true);
             setActive(Math.max(activeIndex - 1, 0));
-          } else if (e.key === "Enter" && open && matches[activeIndex]) {
+          } else if (e.key === "Enter" && matches[activeIndex] && (open || query)) {
             e.preventDefault();
             pick(matches[activeIndex]);
           } else if (e.key === "Escape") {
@@ -99,6 +108,9 @@ export function CityPicker({
         </ul>
       )}
       {open && query && matches.length === 0 && <span className="hint">No city matches "{query}".</span>}
+      {!open && query?.trim() && !selected && (
+        <span className="hint warn">Pick your city from the list.</span>
+      )}
     </label>
   );
 }
@@ -308,7 +320,7 @@ export function MoviePicker({
           disabled={!city}
           placeholder={
             !city
-              ? "Enter the city first"
+              ? "Pick a city above first"
               : loading && !movies.length
                 ? "Loading movies…"
                 : `Pick from ${movies.length} movies, or type to search`
