@@ -461,6 +461,7 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
                             onClick={() => setScreens(toggle(screens, k))}
                           >
                             {s.name}
+                            {s.label && <strong className="chip-label">{s.label}</strong>}
                             <em className="chip-sub">{s.formats.join(" / ")}</em>
                           </button>
                         );

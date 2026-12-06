@@ -370,3 +370,6 @@ select option { background: var(--surface); color: var(--fg); }
 .screen-group { display: grid; gap: 8px; margin-bottom: 14px; }
 .screen-theatre { font-size: 13px; color: var(--soft); }
 .chip-sub { font-style: normal; font-weight: 500; opacity: 0.6; margin-left: 8px; }
+.chip-label { margin-left: 8px; padding: 2px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700;
+  letter-spacing: 0.04em; background: rgba(242, 242, 240, 0.14); }
+.chip.on .chip-label { background: rgba(0, 0, 0, 0.12); }

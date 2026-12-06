@@ -263,7 +263,8 @@ def dsession(content, when, fmt, lang, audi):
 
 
 DAY_SESSIONS = [
-    dsession(207332, "2026-12-20T19:45:00", "IMAX 2D", "English", "AUDI 5"),
+    {**dsession(207332, "2026-12-20T19:45:00", "IMAX 2D", "English", "AUDI 5"),
+     "premium": 1, "premiumLabel": "BigPix"},
     dsession(207332, "2026-12-20T13:00:00", "2D", "Tamil", "AUDI  2"),
     dsession(176276, "2026-12-20T10:00:00", "3D", "Tamil", "AUDI 7"),
 ]
@@ -279,9 +280,10 @@ def test_dated_theatre_page_gives_screen_format_and_language():
         ("MV207332", "AUDI 2", "2D", "Tamil"),
         ("MV176276", "AUDI 7", "3D", "Tamil"),
     ]
-    assert theatre_screens(shows) == [{"name": "AUDI 2", "formats": ["2D"]},
-                                      {"name": "AUDI 5", "formats": ["IMAX 2D"]},
-                                      {"name": "AUDI 7", "formats": ["3D"]}]
+    assert shows[0].screen_label == "BIGPIX" and shows[1].screen_label is None
+    assert theatre_screens(shows) == [{"name": "AUDI 2", "label": None, "formats": ["2D"]},
+                                      {"name": "AUDI 5", "label": "BIGPIX", "formats": ["IMAX 2D"]},
+                                      {"name": "AUDI 7", "label": None, "formats": ["3D"]}]
 
 
 @pytest.mark.parametrize(("language", "screens", "opened"), [

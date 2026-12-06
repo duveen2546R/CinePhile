@@ -225,21 +225,33 @@ def parse_cinema_day(page: str, cinema_id: str, *, booking_url: str) -> tuple[se
             format=(s.get("scrnFmt") or "2D").strip(), language=s.get("lang") or s.get("languageLabel"),
             booking_url=booking_url, availability=_availability(s),
             screen=" ".join((s.get("audi") or "").split()) or None,
+            screen_label=_premium_label(s),
         ))
     return dates, shows
 
 
+def _premium_label(s: dict[str, Any]) -> Optional[str]:
+    """District's name for a premium screen ("BIGPIX", "INSIGNIA", "IMAX"), if any."""
+    label = " ".join(str(s.get("premiumLabel") or "").split())
+    return label.upper() or None
+
+
 def theatre_screens(shows: list[Show]) -> list[dict]:
-    """[{name: "AUDI 5", formats: ["IMAX 2D", "IMAX 3D"]}, ...] seen in a theatre's sessions."""
+    """[{name: "SCREEN 1", label: "BIGPIX", formats: ["2D", ...]}, ...] seen in a theatre's
+    sessions. label is None for an ordinary screen."""
     found: dict[str, set[str]] = {}
+    labels: dict[str, str] = {}
     for s in shows:
         if s.screen:
-            found.setdefault(s.screen.upper(), set()).add(s.format)
+            name = " ".join(s.screen.upper().split())
+            found.setdefault(name, set()).add(s.format)
+            if s.screen_label:
+                labels.setdefault(name, s.screen_label)
 
     def order(name: str):
         num = re.search(r"\d+", name)
         return (int(num.group()) if num else 10_000, name)
-    return [{"name": n, "formats": sorted(found[n])} for n in sorted(found, key=order)]
+    return [{"name": n, "label": labels.get(n), "formats": sorted(found[n])} for n in sorted(found, key=order)]
 
 
 def _availability(s: dict[str, Any]) -> Optional[str]:
@@ -289,7 +301,7 @@ def parse_movie_page(page: str, *, movie_id: str, page_url: str) -> ShowSnapshot
                     venue_id=cid, venue_name=cname, movie_id=movie_id, movie_name=name or movie_id,
                     show_datetime=when, format=(s.get("scrnFmt") or "2D").strip(),
                     language=s.get("lang"), booking_url=page_url, availability=_availability(s),
-                    screen=s.get("audi"),
+                    screen=s.get("audi"), screen_label=_premium_label(s),
                 ))
 
     if not name and not shows and not dates:

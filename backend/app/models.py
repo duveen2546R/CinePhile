@@ -121,6 +121,7 @@ class TheatreScreen(SQLModel, table=True):
     source: str = Field(primary_key=True)
     venue_id: str = Field(primary_key=True)
     screen: str = Field(primary_key=True)  # normalised, e.g. "AUDI 5"
+    label: Optional[str] = None  # premium name, e.g. "BIGPIX"; null = ordinary screen
     venue_name: Optional[str] = None
     formats: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
     first_seen: NaiveDatetime = Field(default_factory=now_ist)

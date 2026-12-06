@@ -32,6 +32,7 @@ def record_screens(s: Session, source: str, venue_id: str, venue_name: str | Non
                    screens: list[dict]) -> None:
     """Upsert the screens seen at one theatre. Never raises: it only helps the form."""
     seen = {normalise(x["name"]): set(x.get("formats") or []) for x in screens if normalise(x.get("name", ""))}
+    labels = {normalise(x["name"]): x.get("label") for x in screens if x.get("label")}
     if not seen:
         return
     try:
@@ -45,6 +46,7 @@ def record_screens(s: Session, source: str, venue_id: str, venue_name: str | Non
             row.formats = sorted(set(row.formats or []) | formats)
             row.last_seen = now
             row.venue_name = venue_name or row.venue_name
+            row.label = labels.get(name) or row.label  # a label, once seen, is kept
             s.add(row)
         s.commit()
     except IntegrityError:  # another check inserted the same screen first
@@ -62,5 +64,5 @@ def known_screens(s: Session, source: str, venue_ids: list[str]) -> list[dict]:
                                               col(TheatreScreen.venue_id).in_([str(v) for v in venue_ids]))).all()
     order = {str(v): i for i, v in enumerate(venue_ids)}
     rows = sorted(rows, key=lambda r: (order.get(r.venue_id, 99), _order(r.screen)))
-    return [{"venue_id": r.venue_id, "name": r.screen, "formats": list(r.formats or []),
+    return [{"venue_id": r.venue_id, "name": r.screen, "label": r.label, "formats": list(r.formats or []),
              "last_seen": r.last_seen.isoformat()} for r in rows]

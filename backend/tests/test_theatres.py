@@ -25,3 +25,12 @@ def test_nothing_to_record_is_harmless():
         record_screens(s, "district", "333", None, [])
         assert known_screens(s, "district", ["333"]) == []
         assert known_screens(s, "district", []) == []
+
+
+def test_premium_label_is_stored_and_kept():
+    with Session(db.engine) as s:
+        record_screens(s, "district", "555", "INOX", [{"name": "SCREEN 1", "label": "BIGPIX", "formats": ["2D"]}])
+        # a later page without the label must not erase it
+        record_screens(s, "district", "555", "INOX", [{"name": "SCREEN 1", "label": None, "formats": ["3D"]}])
+        got = known_screens(s, "district", ["555"])
+    assert [(x["name"], x["label"], x["formats"]) for x in got] == [("SCREEN 1", "BIGPIX", ["2D", "3D"])]

@@ -110,7 +110,14 @@ export type NewWatch = {
 };
 
 /** A screen remembered at a theatre; last_seen = when it last had a show listed. */
-export type Screen = { venue_id: string; name: string; formats: string[]; last_seen?: string };
+export type Screen = {
+  venue_id: string;
+  name: string;
+  /** Premium name the site gives the screen, e.g. "BIGPIX". */
+  label?: string | null;
+  formats: string[];
+  last_seen?: string;
+};
 export type WatchOptions = { languages: string[]; screens: Screen[] };
 
 let onUnauthorized: () => void = () => {};
