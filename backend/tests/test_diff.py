@@ -138,14 +138,14 @@ def prev_v(s):
     return p
 
 
-def test_date_opening_at_your_theatre_alerts_without_visible_times():
+def test_date_opening_at_your_theatre_waits_for_selected_language():
     d5, d6 = date(2026, 12, 5), date(2026, 12, 6)
     first_day = [mk("SV", day=5, lang="Telugu")]
     before = snap_v(first_day, [d5], {"SV": [d5]})
     after = snap_v(first_day, [d5, d6], {"SV": [d5, d6]})
     _, events, status = detect("bms", RUKMINI, prev_v(before), after)
     assert status == OPEN_AT_THEATRE
-    assert [(e.kind, e.open_date) for e in events] == [(BOOKING_OPENED, d6)]
+    assert events == []
     _, again, _ = detect("bms", RUKMINI, prev_v(after), after)
     assert again == []
 
@@ -185,15 +185,38 @@ def prev_l(s):
     return p
 
 
-def test_theatre_opening_your_date_for_an_unlisted_version_is_probably_open():
+def test_unidentified_theatre_activity_does_not_alert():
     d17, d20 = date(2026, 12, 17), date(2026, 12, 20)
     before = snap_l([d17], {"VIMAL": [d17]})
     after = snap_l([d17, d20], {"VIMAL": [d17, d20]})
     _, events, status = detect("bms", VIMAL, prev_l(before), after)
     assert status == LIKELY_AT_THEATRE
-    assert [(e.kind, e.open_date, e.confidence) for e in events] == [(BOOKING_OPENED, d20, "likely")]
+    assert events == []
+    _, first, _ = detect("bms", VIMAL, None, after)
+    assert first == []
     _, again, _ = detect("bms", VIMAL, prev_l(after), after)
     assert again == []
+
+
+def test_confirmation_after_unidentified_activity_emits_booking_alert():
+    d20 = date(2026, 12, 20)
+    before = snap_l([d20], {"VIMAL": [d20]})
+    after = snap_l([d20], {"VIMAL": [d20]})
+    after.venue_open_dates = {"VIMAL": [d20]}
+    _, events, status = detect("district", VIMAL, prev_l(before), after)
+    assert status == OPEN_AT_THEATRE
+    assert [(e.kind, e.open_date, e.confidence) for e in events] == [(BOOKING_OPENED, d20, "confirmed")]
+
+
+def test_theatre_dates_cannot_confirm_language_or_format_filters():
+    d20 = date(2026, 12, 20)
+    s = snap_l([d20], {})
+    s.venue_open_dates = {"VIMAL": [d20]}
+    for filters in ({"language": "Telugu"}, {"formats": ["IMAX"]}):
+        spec = WatchSpec(city_code="X", movie_query="Movie", movie_id="M1", venue_ids=["VIMAL"],
+                         date_from=d20, date_to=d20, **filters)
+        _, events, _ = detect("district", spec, None, s)
+        assert events == []
 
 
 def test_confirmed_beats_likely():

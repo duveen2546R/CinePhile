@@ -305,11 +305,13 @@ class BookMyShowAdapter:
     name = "bookmyshow"
     label = "BookMyShow"
 
-    def __init__(self, min_interval: float = 4.0, client: httpx.AsyncClient | None = None):
+    def __init__(self, min_interval: float = 4.0, client: httpx.AsyncClient | None = None,
+                 proxy: str | None = None):
         self.throttle = Throttle(min_interval)
+        self.proxied = bool((proxy or "").strip())
         self.client = client or httpx.AsyncClient(
             base_url=BASE_URL,
-            transport=BookMyShowTransport(),
+            transport=BookMyShowTransport(proxy=proxy),
             timeout=httpx.Timeout(20.0, connect=10.0),
             follow_redirects=True,
             headers={
@@ -353,9 +355,12 @@ class BookMyShowAdapter:
                         ("<title>just a moment", "<title>attention required", "cf-chl-"))
         if r.status_code in (403, 429, 503) or challenge or (want_json and "text/html" in ctype):
             retry = r.headers.get("retry-after")
+            hint = ("" if self.proxied or r.status_code != 403 else
+                    ". BookMyShow blocks most cloud-server IPs; set BOOKMYSHOW_PROXY_URL on the server")
             raise SourceError(
                 f"BookMyShow refused the request (HTTP {r.status_code}"
-                f"{', Cloudflare' if 'cloudflare' in r.headers.get('server', '') else ''})",
+                f"{', Cloudflare' if 'cloudflare' in r.headers.get('server', '') else ''}"
+                f"{', via proxy' if self.proxied else ''}){hint}",
                 status_code=r.status_code,
                 blocked=True,
                 retry_after=float(retry) if retry and retry.isdigit() else None,

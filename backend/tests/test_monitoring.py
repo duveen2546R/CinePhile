@@ -1,6 +1,7 @@
 """Booking-only monitoring: stop confirmed watches and honor shared backoff."""
 
 import asyncio
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +11,7 @@ from app.diff import bookings_confirmed
 from app.main import app
 from app.notify.bus import bus
 from app.scheduler import Poller
-from app.sources.base import SourceError, WatchSpec
+from app.sources.base import BOOKABLE, ShowSnapshot, SourceError, WatchSpec
 
 
 @pytest.fixture
@@ -158,3 +159,62 @@ def test_fast_interval_is_reported_and_validated(client):
         "source": "fake", "city_code": "MUMBAI", "movie_query": "Dune", "poll_seconds": 1,
     })
     assert response.status_code == 422
+
+
+async def test_unidentified_activity_waits_then_alerts_despite_legacy_notice(client, fake, sender, monkeypatch):
+    from sqlmodel import Session
+    from app import db
+    from app.models import ShowEvent
+
+    day = date(2026, 12, 20)
+    watch = create_watch(client, venue_ids=['V1'], date_from=str(day), date_to=str(day))
+    owner = client.get('/api/auth/me').json()['id']
+    confirmed = False
+
+    async def fetch(spec):
+        return ShowSnapshot(BOOKABLE, 'FAKE-DUNE3', 'Dune', shows=[], open_dates=[day],
+                            venue_open_dates={'V1': [day]} if confirmed else {},
+                            venue_likely_dates={'V1': [day]})
+
+    monkeypatch.setattr(fake, 'fetch_shows', fetch)
+    poller = Poller()
+    result = await poller.poll_watch(watch['id'])
+    assert result.ok and not result.new_events and not sender.sent
+    pending = client.get(f"/api/watches/{watch['id']}").json()
+    assert pending['active'] and not pending['completed']
+    assert pending['last_movie_status'] == 'likely_at_theatre'
+    # Simulate an earlier version having already sent the tentative notice.
+    with Session(db.engine) as s:
+        s.add(ShowEvent(user_id=owner, watch_id=watch['id'], kind='booking_opened', source='fake',
+                        city_code='MUMBAI', movie_id='FAKE-DUNE3', movie_name='Dune', confidence='likely',
+                        dedupe_key=f"u{owner}|fake|booking_opened|MUMBAI|FAKE-DUNE3|{day}|w{watch['id']}"))
+        s.commit()
+    confirmed = True
+    result = await poller.poll_watch(watch['id'])
+    assert [(e.kind, e.confidence) for e in result.new_events] == [('booking_opened', 'confirmed')]
+    assert len(sender.sent) == 1
+    finished = client.get(f"/api/watches/{watch['id']}").json()
+    assert finished['completed'] and not finished['active']
+
+
+async def test_each_check_stores_the_screens_it_saw(client, fake, monkeypatch):
+    from sqlmodel import Session
+    from app import db
+    from app.theatres import known_screens
+
+    day = date(2026, 12, 20)
+    watch = create_watch(client, venue_ids=['V1'], date_from=str(day), date_to=str(day))
+    seen = [[{'name': 'AUDI 5', 'formats': ['IMAX 2D']}], [{'name': 'AUDI 5', 'formats': ['IMAX 3D']},
+                                                          {'name': 'AUDI 1', 'formats': ['2D']}]]
+
+    async def fetch(spec):
+        return ShowSnapshot(BOOKABLE, 'FAKE-DUNE3', 'Dune', shows=[], open_dates=[],
+                            venue_screens={'V1': ('Demo Hall', seen.pop(0))})
+
+    monkeypatch.setattr(fake, 'fetch_shows', fetch)
+    poller = Poller()
+    assert (await poller.poll_watch(watch['id'])).ok
+    assert (await poller.poll_watch(watch['id'])).ok
+    with Session(db.engine) as s:
+        got = known_screens(s, 'fake', ['V1'])
+    assert [(x['name'], x['formats']) for x in got] == [('AUDI 1', ['2D']), ('AUDI 5', ['IMAX 2D', 'IMAX 3D'])]

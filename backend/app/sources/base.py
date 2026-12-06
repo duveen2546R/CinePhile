@@ -99,6 +99,9 @@ class ShowSnapshot:
     # Watched theatres not proven to play the movie (e.g. a language version the site's
     # movie page doesn't show), but with dates on sale from the movie's first open date on.
     venue_likely_dates: Optional[dict[str, list[date]]] = None
+    # Every screen seen at a theatre page read during this fetch (all movies), as
+    # {theatre id: (theatre name, [{"name": "AUDI 5", "formats": [...]}])}. Stored by the poller.
+    venue_screens: Optional[dict[str, tuple[str, list[dict]]]] = None
 
 
 @dataclass
@@ -111,6 +114,9 @@ class WatchSpec:
     venue_ids: list[str] = field(default_factory=list)
     formats: list[str] = field(default_factory=list)
     language: Optional[str] = None
+    # Specific screens, as "<theatre id>:<screen name>" (e.g. "1022274:AUDI 5"). A theatre
+    # with none of its screens listed here accepts any of its screens.
+    screens: list[str] = field(default_factory=list)
     date_from: Optional[date] = None
     date_to: Optional[date] = None
     watch_id: Optional[int] = None

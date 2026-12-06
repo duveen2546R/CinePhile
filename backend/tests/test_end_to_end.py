@@ -71,7 +71,7 @@ def test_booking_opened_sends_single_digest(client, fake, sender):
     r = client.post(f"/api/watches/{w['id']}/poll").json()
     assert sorted(e["kind"] for e in r["new_events"]) == ["booking_opened", "new_show", "new_show"]
     assert len(sender.sent) == 1
-    assert "Bookings are open" in sender.sent[0].html
+    assert "Tickets opened" in sender.sent[0].html
 
 
 def test_manual_release_and_filter_change_rebaselines(client, fake, sender):
@@ -120,11 +120,11 @@ def test_blocked_source_backs_off_and_emails_once(client, fake, sender):
 
 def test_email_not_configured_is_logged_as_skipped(fake):
     from app.notify import email as email_mod
-    email_mod.set_sender(None)  # real Resend sender with no key
+    email_mod.set_sender(None)  # real Brevo sender with no key
     with TestClient(app) as c:
         c.post("/api/auth/register", json=USER)
         log = c.post("/api/notifications/test").json()
-    assert log["status"] == "skipped" and "RESEND_API_KEY" in log["error"]
+    assert log["status"] == "skipped" and "BREVO_API_KEY" in log["error"]
     with Session(db.engine) as s:
         assert s.exec(select(ShowEvent)).all() == []
 

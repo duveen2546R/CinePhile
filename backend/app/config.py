@@ -25,11 +25,11 @@ class Settings(BaseSettings):
     def _default_db(cls, v):
         return v if v and str(v).strip() else f"sqlite:///{BACKEND_DIR / 'cinephile.db'}"
 
-    # Resend (https://resend.com): API key starting with re_
-    resend_api_key: str = ""
+    # Brevo transactional email API key
+    brevo_api_key: str = ""
     # Optional: also copy "a site is not responding" emails to this admin address
     alert_email_to: str = ""
-    alert_email_from: str = ""  # an address on a domain verified in Resend (or onboarding@resend.dev for testing)
+    alert_email_from: str = ""  # an exact sender address verified in Brevo
     alert_email_from_name: str = "Cinephile Alerts"
 
     # Polling
@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     source_min_interval_seconds: float = 4.0  # at most one request every N s per source
     max_backoff_seconds: int = 1800  # 30 min cap on exponential backoff
     failures_before_degraded: int = 3  # generic errors before the source is marked unhealthy
+
+    # BookMyShow's Cloudflare refuses most cloud-server IPs (Render, AWS, GCP) with HTTP 403.
+    # Route only BookMyShow requests through this proxy, e.g. http://user:pass@host:port
+    # (http, https or socks5). Empty = connect directly, which works from a home network.
+    bookmyshow_proxy_url: str = ""
 
     scheduler_enabled: bool = True
     enable_fake_source: bool = True  # a demo source for trying the app without hitting real sites

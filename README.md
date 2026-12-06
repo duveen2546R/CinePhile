@@ -4,13 +4,13 @@ Get an email the moment tickets open for a movie in an Indian city. You can narr
 it to particular theatres, formats (IMAX, 4DX, Dolby, ScreenX…), a language, and a
 date range.
 
-React (Vite + TypeScript) frontend, FastAPI backend, Supabase Postgres, Resend for email.
+React (Vite + TypeScript) frontend, FastAPI backend, Supabase Postgres, Brevo for email.
 
 ## Quick start
 
 ```bash
 make install            # Python venv + npm packages
-cp .env.example .env    # then fill in DATABASE_URL (Supabase) and the Resend settings
+cp .env.example .env    # then fill in DATABASE_URL (Supabase) and the Brevo settings
 make db-schema          # create the tables in Supabase (safe to re-run)
 make dev                # backend on :8000, UI on http://localhost:5173
 ```
@@ -75,21 +75,53 @@ Each person sees only their own watches, alerts and live feed.
 If you ran an older version with SQLite, delete `backend/cinephile.db` before starting.
 The backend tells you if you need to.
 
-### Email (Resend)
+### Email (Brevo)
 
-1. Create an account at resend.com and an API key (Resend → API Keys, "Sending access").
-2. Verify a domain you own (Resend → Domains → add the DNS records it shows).
-3. Set `RESEND_API_KEY` and `ALERT_EMAIL_FROM` (an address on that domain, e.g.
-   `alerts@yourdomain.com`) in `.env` and in Render. `ALERT_EMAIL_TO` is optional: an
-   admin address that also gets "site not responding" warnings.
-4. Sign in and click **Send test email** under Alerts.
+1. Create a [Brevo account](https://app.brevo.com) and complete any account or
+   transactional email activation requested under **Transactional → Email**.
+   If sending is disabled, open a support ticket asking Brevo to activate the
+   transactional platform. Explain that Cinephile sends welcome emails and
+   movie-booking alerts requested by registered users. An API key and verified
+   sender alone do not activate transactional sending. See
+   [Brevo's activation troubleshooting guide](https://help.brevo.com/hc/en-us/articles/115000188150-Troubleshooting-Issues-with-Brevo-SMTP).
+2. Open **SMTP & API → API keys → Generate a new API key**, name it `Cinephile`,
+   and copy the key. Use an **API key**, not an SMTP key. Brevo only displays the
+   key once. See [Brevo's API key guide](https://developers.brevo.com/docs/api-key-authentication).
+3. Open **Settings → Senders, Domains, IPs → Senders → Add a sender**. Enter
+   `Cinephile Alerts` and the email address you want to send from. Complete the
+   verification code sent to that inbox. For production delivery, authenticate
+   your own domain under **Domains** using the DNS records Brevo supplies.
+   See [Brevo's sender guide](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email).
+4. Set these values in the existing root `.env` (keep your other settings):
 
-Without a verified domain, Resend only delivers to your own Resend account address, using
-`ALERT_EMAIL_FROM=onboarding@resend.dev`. That's fine for trying it out, but other users
-won't get emails. Resend is called over HTTPS, so there's no IP allow-listing and Render's
-free plan can send. Free plan: 3,000 emails a month, 100 a day.
+   ```dotenv
+   BREVO_API_KEY=your_brevo_api_key
+   ALERT_EMAIL_FROM=your_verified_sender@example.com
+   ALERT_EMAIL_FROM_NAME=Cinephile Alerts
+   ```
 
-Without a key the app still works, and each email is logged as "Not sent, email is off".
+   `ALERT_EMAIL_FROM` must match a verified Brevo sender. The old Resend testing
+   address is not usable with Brevo. `ALERT_EMAIL_TO` is optional: it receives
+   admin warnings; ticket alerts go to each signed-in user's account address.
+5. Restart the backend with `make backend` (stop the running process first).
+   Sign in and open **Alerts** to review email history. The log shows whether
+   Brevo accepted the request, or an explanation for a failure. Check the inbox
+   and spam folder, then **Brevo → Transactional → Logs** for delivery or bounce
+   events. API acceptance does not confirm inbox delivery.
+6. For Render, set `BREVO_API_KEY`, `ALERT_EMAIL_FROM`, and
+   `ALERT_EMAIL_FROM_NAME` in the service's **Environment** and redeploy. If Brevo
+   blocks an unknown server IP, authorize its outbound IP in **Security →
+   Authorized IPs**. See [Brevo's IP security guide](https://developers.brevo.com/docs/ip-security).
+
+The app sends through `POST https://api.brevo.com/v3/smtp/email` with the `api-key`
+header, preserves the existing HTML templates, and sends separately to each
+recipient. Transient network/server/rate-limit errors are retried; invalid keys,
+senders and inactive accounts fail with actionable messages. A successful response
+must contain Brevo's `messageId`. See the [transactional email API](https://developers.brevo.com/reference/send-transac-email).
+
+The Brevo Free plan currently includes 300 emails/day. Without a key or verified
+sender configuration, alerts remain visible on the website and emails are logged
+as "Not sent, email is off" with the reason shown.
 
 ## How it works
 
@@ -98,7 +130,7 @@ React ──REST──▶ FastAPI ──▶ SQLite
   ▲               │
   └── SSE ────────┤  APScheduler: one job per active watch (target every 15 s + up to 20 % jitter)
                   │  source adapter → snapshot → diff against last snapshot → new events
-                  └▶ Resend digest email + live push to the browser
+                  └▶ Brevo digest email + live push to the browser
 ```
 
 * **Polling, not push.** Active watches target a check every 15 seconds, with up to
@@ -108,8 +140,8 @@ React ──REST──▶ FastAPI ──▶ SQLite
   The browser receives an SSE update after detection; email delivery can take longer.
 * **Stop when open.** A watch automatically finishes once bookings matching its
   selected dates, theatres, language and format are confirmed open. Its card stays
-  visible as "Booking open"; no further automatic checks run. District's "Probably
-  open" evidence does not finish the watch, nor do theatre dates alone when a
+  visible as "Booking open"; no further automatic checks run. District's "Awaiting movie confirmation"
+  status does not send a booking alert or finish the watch, nor do theatre dates alone when a
   language or format filter still needs confirmation. "Watch again" restarts it;
   changing filters through the API also restarts it unless explicitly paused.
 * **No duplicate alerts.** An already-open watch gets one booking-open alert on its
@@ -126,9 +158,9 @@ React ──REST──▶ FastAPI ──▶ SQLite
 
 ### Demo source
 
-`ENABLE_FAKE_SOURCE=true` adds a "Demo source (no real site)" option. Watch
-*Dune: Part Three* with the IMAX filter, wait for its first check, then click
-**Release a demo IMAX show** to see an alert end to end.
+`ENABLE_FAKE_SOURCE=true` adds a "Demo source (no real site)" option for development.
+Demo releases can be triggered through `POST /api/sources/fake/release`.
+Test email and demo-release controls are not shown on the Alerts page.
 
 ## Ticketing sites
 
@@ -193,8 +225,8 @@ Your alert is sent then, even before the times are visible.
 **Language versions:** a movie page shows only one language version (e.g. English in
 Hyderabad, Tamil in Chennai). A theatre screening another version (Telugu, Hindi…) doesn't
 appear there, and the other versions sit behind query-string URLs. If such a theatre opens
-your date on or after the movie's first open date, the watch shows **"Probably open"** and
-alerts you with that wording, rather than staying silent.
+your date on or after the movie's first open date, the watch shows **"Awaiting movie confirmation"**. It keeps checking and sends no
+booking-open alert until movie-specific evidence matches the selected filters.
 
 **Migrations:** `make db-schema` records applied migrations in `public.schema_migrations`
 and only runs new ones.
@@ -222,7 +254,7 @@ Create a **Web Service** from the GitHub repo, with no deployment files needed:
 * The backend serves the built UI itself, so it's one service on one URL.
 * Keep `--workers 1`: the alert scheduler runs inside the process, so two workers would
   check every watch twice and send duplicate emails.
-* Environment variables: the same as `.env` (`DATABASE_URL`, `RESEND_API_KEY`,
+* Environment variables: the same as `.env` (`DATABASE_URL`, `BREVO_API_KEY`,
   `ALERT_EMAIL_FROM`), plus `APP_URL=https://<your-service>.onrender.com`,
   `COOKIE_SECURE=true` and `ENABLE_FAKE_SOURCE=false`. Never commit `.env`.
 * `backend/certs/prod-ca-2021.crt` must be committed; the Supabase connection is
@@ -256,7 +288,7 @@ backend/app/
   diff.py          filters + snapshot diff (pure functions)
   scheduler.py     polling, dedupe, backoff, source health
   sources/         base.py (contract), district.py, bookmyshow.py, fake.py
-  notify/          email.py (Resend + templates), bus.py (SSE pub/sub), service.py
+  notify/          email.py (Brevo + templates), bus.py (SSE pub/sub), service.py
   api/             auth, watches, events (+ /events/stream SSE), sources, settings
 backend/scripts/apply_schema.py   make db-schema / make db-check
 supabase/migrations/              the database schema (source of truth on Supabase)

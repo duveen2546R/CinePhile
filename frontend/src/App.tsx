@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
+  bookingsConfirmed,
   AppSettings,
   NotificationLog,
   setUnauthorizedHandler,
@@ -10,7 +11,7 @@ import {
   User,
   Watch,
 } from "./api";
-import { Wordmark } from "./components/Type";
+import { Statement, Wordmark } from "./components/Type";
 import { Alerts } from "./pages/Alerts";
 import { AuthScreen } from "./pages/Auth";
 import { ShowRows } from "./pages/Shows";
@@ -145,7 +146,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
     onSignedOut();
   };
 
-  const open = watches.filter((w) => w.completed || (w.active && ["bookable", "open_at_theatre", "likely_at_theatre"].includes(w.last_movie_status ?? ""))).length;
+  const open = watches.filter((w) => (w.completed || w.active) && bookingsConfirmed(w)).length;
   const freshCount = events.filter((e) => fresh.has(e.id)).length;
   const emailOff = settings && !settings.email_configured;
   const failedEmails = notifications.slice(0, 5).filter((n) => n.status === "failed").length;
@@ -182,7 +183,11 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
             ))}
           </nav>
           <div className="topbar-right">
-            <span className={`live ${connected ? "on" : ""}`} title={connected ? "Live updates on" : "Reconnecting…"} />
+            <span
+              className={`live ${connected ? "on" : ""}`}
+              title={connected ? "Live updates on" : "Reconnecting…"}
+              aria-label={connected ? "Live updates on" : "Reconnecting"}
+            />
             <details className="account">
               <summary aria-label="Account">{first.charAt(0).toUpperCase()}</summary>
               <div className="account-menu">
@@ -227,17 +232,27 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
 
         {view === "watches" && (
           <section>
-            <div className="view-head">
-              <div>
-                <h1 className="view-title">Your watches</h1>
-                <p className="view-sub">
-                  {watches.length === 0
-                    ? "Nothing watched yet."
-                    : `${watches.length} watch${watches.length === 1 ? "" : "es"}` +
-                      (open ? `, ${open} open now` : ", none open yet") +
-                      ". Monitoring stops when matching bookings open."}
-                </p>
-              </div>
+            <div className="hero-block">
+              <Statement
+                parts={[
+                  { mark: "Cinephile" },
+                  " keeps watch on ticket counters for the ",
+                  { i: "films you love" },
+                  ", the ",
+                  { br: "theatres" },
+                  " you trust, and the day you ",
+                  { serif: "can't miss." },
+                ]}
+              />
+            </div>
+            <div className="section-bar">
+              <p>
+                {watches.length === 0
+                  ? "Nothing watched yet."
+                  : `${watches.length} watch${watches.length === 1 ? "" : "es"}` +
+                    (open ? `, ${open} open now` : ", none open yet") +
+                    ". Monitoring stops when matching bookings open."}
+              </p>
               <button className="btn-black" onClick={openAdd}>
                 Add a watch
               </button>
@@ -263,7 +278,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
           <section>
             <div className="view-head">
               <div>
-                <h1 className="view-title">New shows</h1>
+                <h1 className="view-title">New <em>shows</em></h1>
                 <p className="view-sub">Everything your watches have found, newest first.</p>
               </div>
             </div>
@@ -275,7 +290,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
           <section>
             <div className="view-head">
               <div>
-                <h1 className="view-title">Theatres</h1>
+                <h1 className="view-title">Every <em>theatre</em></h1>
                 <p className="view-sub">Every theatre a ticketing site lists in a city.</p>
               </div>
             </div>
@@ -287,7 +302,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
           <section>
             <div className="view-head">
               <div>
-                <h1 className="view-title">Alerts</h1>
+                <h1 className="view-title">Your <em>alerts</em></h1>
                 <p className="view-sub">Where your alerts go, and the state of each ticketing site.</p>
               </div>
             </div>
@@ -295,7 +310,6 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
               settings={settings}
               notifications={notifications}
               sources={sources}
-              onNotification={(n) => setNotifications((prev) => [n, ...prev.filter((x) => x.id !== n.id)])}
             />
           </section>
         )}

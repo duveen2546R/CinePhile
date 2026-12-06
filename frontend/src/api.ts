@@ -11,6 +11,8 @@ export type Watch = {
   venue_ids: string[];
   formats: string[];
   language: string | null;
+  /** "<theatre id>:<screen>", e.g. "1022274:AUDI 5". Empty = any screen. */
+  screens: string[];
   date_from: string | null;
   date_to: string | null;
   poll_seconds: number | null;
@@ -24,6 +26,13 @@ export type Watch = {
   next_poll_at?: string | null;
   interval_seconds?: number;
 };
+
+/** Keep the open count consistent with the backend's completion rules. */
+export function bookingsConfirmed(w: Watch): boolean {
+  return w.last_movie_status === "bookable"
+    || (w.last_movie_status === "open_at_theatre" && !w.formats.length && !w.language)
+    || (w.last_movie_status === "dates_open" && !w.venue_ids.length && !w.formats.length && !w.language);
+}
 
 export type ShowEvent = {
   id: number;
@@ -77,6 +86,7 @@ export type NotificationLog = {
 };
 export type AppSettings = {
   email_configured: boolean;
+  email_provider: string;
   alert_email_to: string | null;
   poll_seconds: number;
   poll_min_seconds: number;
@@ -94,9 +104,21 @@ export type NewWatch = {
   venue_ids: string[];
   formats: string[];
   language?: string;
+  screens?: string[];
   date_from?: string;
   date_to?: string;
 };
+
+/** A screen remembered at a theatre; last_seen = when it last had a show listed. */
+export type Screen = {
+  venue_id: string;
+  name: string;
+  /** Premium name the site gives the screen, e.g. "BIGPIX". */
+  label?: string | null;
+  formats: string[];
+  last_seen?: string;
+};
+export type WatchOptions = { languages: string[]; screens: Screen[] };
 
 let onUnauthorized: () => void = () => {};
 /** Called whenever the backend says the session is gone (expired or signed out elsewhere). */
@@ -157,11 +179,10 @@ export const api = {
   movieList: (source: string, city: string, refresh = false) =>
     req<MovieList>(`/sources/${source}/movie-list?${q({ city, ...(refresh ? { refresh: "true" } : {}) })}`),
   venues: (source: string, city: string) => req<Venue[]>(`/sources/${source}/venues?${q({ city })}`),
+  watchOptions: (source: string, city: string, movie: string, venues: string[]) =>
+    req<WatchOptions>(`/sources/${source}/watch-options?${q({ city, movie, venues: venues.join(",") })}`),
   settings: () => req<AppSettings>("/settings"),
   notifications: () => req<NotificationLog[]>("/notifications?limit=20"),
-  testEmail: () => req<NotificationLog>("/notifications/test", { method: "POST" }),
-  fakeRelease: (format: string) =>
-    req<unknown>(`/sources/fake/release?${q({ format })}`, { method: "POST" }),
 };
 
 type StreamHandlers = {

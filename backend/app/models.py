@@ -55,6 +55,8 @@ class Watch(SQLModel, table=True):
     venue_ids: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
     formats: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
     language: Optional[str] = None
+    # "<theatre id>:<screen name>" entries; empty = any screen
+    screens: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False, server_default="[]"))
     date_from: Optional[date] = None
     date_to: Optional[date] = None
     poll_seconds: Optional[int] = None  # override of the global default
@@ -109,6 +111,21 @@ class ShowEvent(SQLModel, table=True):
     booking_url: Optional[str] = None
     confidence: Optional[str] = None  # booking_opened: confirmed / likely
     detected_at: NaiveDatetime = Field(default_factory=now_ist, index=True)
+
+
+class TheatreScreen(SQLModel, table=True):
+    """A screen seen at a theatre, remembered across checks (see app/theatres.py)."""
+
+    __tablename__ = "theatre_screens"
+
+    source: str = Field(primary_key=True)
+    venue_id: str = Field(primary_key=True)
+    screen: str = Field(primary_key=True)  # normalised, e.g. "AUDI 5"
+    label: Optional[str] = None  # premium name, e.g. "BIGPIX"; null = ordinary screen
+    venue_name: Optional[str] = None
+    formats: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    first_seen: NaiveDatetime = Field(default_factory=now_ist)
+    last_seen: NaiveDatetime = Field(default_factory=now_ist)
 
 
 class NotificationLog(SQLModel, table=True):

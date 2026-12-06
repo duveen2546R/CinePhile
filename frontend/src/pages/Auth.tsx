@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { api, User } from "../api";
-import { Wordmark } from "../components/Type";
+import { Statement, Wordmark } from "../components/Type";
 
 export function AuthScreen({ onSignedIn }: { onSignedIn: (u: User, isNew: boolean) => void }) {
   const [mode, setMode] = useState<"signin" | "register">("register");
@@ -32,17 +32,30 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (u: User, isNew: boolea
 
   return (
     <div className="page">
-      <div className="band" />
       <div className="wrap">
-        <header className="hero">
+        <header className="auth-top">
           <Wordmark />
         </header>
 
+        <div className="hero-block">
+          <Statement
+            parts={[
+              { mark: "Cinephile" },
+              " tells you the moment tickets open for the ",
+              { i: "films you love" },
+              ", at the ",
+              { br: "theatres" },
+              " you trust, on the day you ",
+              { serif: "can't miss." },
+            ]}
+          />
+        </div>
+
         <main className="auth">
           <div className="auth-intro">
-            <p className="statement">
-              <strong>TICKETS GO ON SALE WITHOUT WARNING.</strong> Cinephile gives you one. It watches for the movies,
-              theatres and formats you care about, and emails you the moment a matching show opens.
+            <p>
+              Tickets go on sale without warning. Cinephile watches the movies, theatres and dates you pick, and
+              emails you the second a matching show opens.
             </p>
           </div>
 
