@@ -57,10 +57,10 @@ async def test_confirmed_watch_removes_job_and_stops_fetching(client, fake, send
     poller.scheduler.start()
     try:
         poller.sync_jobs()
-        assert poller.scheduler.get_job(f"watch-{watch['id']}") is not None
+        assert poller.job_for(watch["id"]) is not None
         result = await poller.poll_watch(watch["id"])
         assert result.ok and result.baseline
-        assert poller.scheduler.get_job(f"watch-{watch['id']}") is None
+        assert poller.job_for(watch["id"]) is None
         assert fake.polls["FAKE-DUNE3"] == 1
         finished = client.get(f"/api/watches/{watch['id']}").json()
         assert finished["completed"] and not finished["active"]

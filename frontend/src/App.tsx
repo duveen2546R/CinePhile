@@ -13,7 +13,7 @@ import {
 } from "./api";
 import { Statement, Wordmark } from "./components/Type";
 import { Alerts } from "./pages/Alerts";
-import { AuthScreen } from "./pages/Auth";
+import { AuthRoute, authRouteFromHash, AuthScreen, goTo } from "./pages/Auth";
 import { ShowRows } from "./pages/Shows";
 import { Theatres } from "./pages/Theatres";
 import { AddWatch, Posters } from "./pages/Watches";
@@ -40,20 +40,27 @@ function chime() {
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [welcome, setWelcome] = useState(false);
+  const [authRoute, setAuthRoute] = useState<AuthRoute>(() => authRouteFromHash());
 
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
     api.me().then(setUser).catch(() => setUser(null));
+    const onHash = () => setAuthRoute(authRouteFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
   if (user === undefined) return <div className="page loading" aria-busy="true" />;
-  if (user === null)
+  // A reset link opens its page even in a browser that is already signed in.
+  if (user === null || authRoute.page === "reset")
     return (
       <AuthScreen
+        route={authRoute}
         onSignedIn={(u, isNew) => {
           setWelcome(isNew);
+          setAuthRoute({ page: "landing" });
+          goTo("watches");
           setUser(u);
-          window.scrollTo(0, 0);
         }}
       />
     );
@@ -63,6 +70,8 @@ export default function App() {
       welcome={welcome}
       onSignedOut={() => {
         setWelcome(false);
+        goTo("signin");
+        setAuthRoute({ page: "signin" });
         setUser(null);
       }}
     />
@@ -149,7 +158,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
   const open = watches.filter((w) => (w.completed || w.active) && bookingsConfirmed(w)).length;
   const freshCount = events.filter((e) => fresh.has(e.id)).length;
   const emailOff = settings && !settings.email_configured;
-  const failedEmails = notifications.slice(0, 5).filter((n) => n.status === "failed").length;
+  const failedEmails = notifications.filter((n) => n.kind !== "test").slice(0, 5).filter((n) => n.status === "failed").length;
   const first = user.name.split(" ")[0];
 
   const tabs: { id: View; label: string; badge?: number | string }[] = [
@@ -223,9 +232,9 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
         )}
         {emailOff && view !== "alerts" && (
           <div className="notice warn">
-            <p>Email alerts are off on this server, so alerts only show here.</p>
+            <p>Email alerts are paused right now. New alerts still appear here.</p>
             <button className="inline-link" onClick={() => go("alerts")}>
-              See why
+              Details
             </button>
           </div>
         )}
@@ -303,13 +312,15 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
             <div className="view-head">
               <div>
                 <h1 className="view-title">Your <em>alerts</em></h1>
-                <p className="view-sub">Where your alerts go, and the state of each ticketing site.</p>
+                <p className="view-sub">How we reach you when tickets open, and the emails we've sent.</p>
               </div>
             </div>
             <Alerts
               settings={settings}
               notifications={notifications}
               sources={sources}
+              desktopAlerts={desktopAlerts}
+              onEnableDesktop={() => Notification.requestPermission().then((p) => setDesktopAlerts(p === "granted"))}
             />
           </section>
         )}

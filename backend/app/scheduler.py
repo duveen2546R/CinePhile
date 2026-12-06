@@ -1,8 +1,21 @@
-"""Polling: one APScheduler job per active watch, per-source throttling and backoff."""
+"""Polling, built on the Observer pattern.
+
+* Subject (ShowSubject): one thing to fetch from a ticketing site, e.g. District /
+  Chennai / Dune: Part Three / 16 Dec / PVR Palazzo. Its key is whatever the site's
+  fetch actually reads (adapter.fetch_key), so a language or screen filter, which is
+  applied after the fetch, doesn't split it.
+* Observer (WatchObserver): one user's watch. It is attached to the subject matching
+  its watch and, on every fetch, gets the shared snapshot and runs its own filters
+  (language, screens, formats), saves its own status, and emails its own owner.
+
+So ten people watching the same movie, date and theatre cost one request per check,
+not ten. One APScheduler job per subject; per-source throttling and backoff as before.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 
 import httpx
@@ -24,7 +37,7 @@ from .notify.bus import bus
 from .notify.email import render_degraded, render_digest
 from .notify.service import send_and_log
 from .sources import get_adapter
-from .sources.base import Show, SourceError, WatchSpec
+from .sources.base import Show, ShowSnapshot, SourceError, WatchSpec, default_fetch_key
 from .theatres import record_screens
 from .timeutil import IST, now_ist
 
@@ -74,11 +87,73 @@ def _health(s: Session, source: str) -> SourceHealth:
     return h
 
 
+def subject_key(source: str, spec: WatchSpec) -> tuple:
+    """What a fetch for this watch reads. Watches with equal keys share one fetch."""
+    adapter = get_adapter(source)
+    key_fn = getattr(adapter, "fetch_key", None) or default_fetch_key
+    return (source, key_fn(spec))
+
+
+def subject_job_id(key: tuple) -> str:
+    return "subject-" + hashlib.sha1(repr(key).encode()).hexdigest()[:16]
+
+
+@dataclass
+class WatchObserver:
+    """Observer: one user's watch, notified with every snapshot its subject fetches."""
+
+    watch_id: int
+    spec: WatchSpec  # the watch's filters when the fetch started (stale-filter guard)
+    user_id: int
+    owner_email: str | None
+    city_name: str | None
+    force: bool = False  # a manual "Check now": run even if paused
+
+    async def update(self, poller: "Poller", source: str, snap: ShowSnapshot) -> PollResult:
+        return await poller._apply(self, source, snap)
+
+
+@dataclass
+class ShowSubject:
+    """Subject: one fetch target. Fetches once, then notifies every attached observer.
+
+    The snapshot is shared and must be treated as read-only by observers."""
+
+    source: str
+    key: tuple
+    observers: dict[int, WatchObserver] = field(default_factory=dict)
+
+    def attach(self, obs: WatchObserver) -> None:
+        self.observers[obs.watch_id] = obs
+
+    def detach(self, watch_id: int) -> None:
+        self.observers.pop(watch_id, None)
+
+    @property
+    def fetch_spec(self) -> WatchSpec:
+        # Every observer's fetch reads the same fields, so any one of them describes it.
+        return next(iter(self.observers.values())).spec
+
+    async def notify(self, poller: "Poller", snap: ShowSnapshot) -> dict[int, PollResult]:
+        results: dict[int, PollResult] = {}
+        for wid, obs in list(self.observers.items()):
+            # One watch's failure (say, a database error) must never block the others.
+            async with poller._watch_locks[wid]:
+                try:
+                    results[wid] = await obs.update(poller, self.source, snap)
+                except Exception as e:  # noqa: BLE001
+                    log.exception("saving check for watch %s failed", wid)
+                    results[wid] = poller._mark_watch(wid, PollResult(
+                        wid, ok=False, error=f"Couldn't save this check: {e.__class__.__name__}"))
+        return results
+
+
 class Poller:
     def __init__(self) -> None:
         self.scheduler = AsyncIOScheduler(timezone=IST)
         self._source_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._watch_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._watch_job: dict[int, str] = {}  # watch id -> its subject's job id
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -135,100 +210,141 @@ class Poller:
             self.scheduler.shutdown(wait=False)
 
     def sync_jobs(self, run_now: set[int] | None = None) -> None:
-        """Make the scheduled jobs match the active watches in the database."""
+        """One job per subject: group active watches by what their fetch reads."""
         if not self.scheduler.running:
             return
         run_now = run_now or set()
         with Session(db.engine) as s:
             watches = s.exec(select(Watch).where(Watch.active == True)).all()  # noqa: E712
-        wanted = {f"watch-{w.id}": w for w in watches}
+        groups: dict[tuple, list[Watch]] = defaultdict(list)
+        for w in watches:
+            groups[subject_key(w.source, spec_for(w))].append(w)
+        wanted = {subject_job_id(key): (key, ws) for key, ws in groups.items()}
         for job in self.scheduler.get_jobs():
-            if job.id.startswith("watch-") and job.id not in wanted:
+            if job.id.startswith(("subject-", "watch-")) and job.id not in wanted:
                 job.remove()
-        for job_id, w in wanted.items():
-            interval = interval_for(w)
+        self._watch_job = {}
+        for job_id, (key, ws) in wanted.items():
+            for w in ws:
+                self._watch_job[w.id] = job_id
+            interval = min(interval_for(w) for w in ws)
             trigger = IntervalTrigger(seconds=interval, jitter=int(interval * settings.poll_jitter),
                                       timezone=IST)
+            first = any(w.id in run_now or w.last_polled_at is None for w in ws)
             job = self.scheduler.get_job(job_id)
-            first = w.id in run_now or w.last_polled_at is None
             if job is None:
                 extra = {"next_run_time": datetime.now(IST) + timedelta(seconds=1)} if first else {}
                 self.scheduler.add_job(
-                    self.poll_watch, trigger, id=job_id, args=[w.id], coalesce=True,
+                    self.check_subject, trigger, id=job_id, args=[key], coalesce=True,
                     max_instances=1, misfire_grace_time=interval, **extra,
                 )
             else:
                 if job.trigger.interval.total_seconds() != interval:
                     job.reschedule(trigger)
-                if w.id in run_now:
+                if any(w.id in run_now for w in ws):
                     job.modify(next_run_time=datetime.now(IST) + timedelta(seconds=1))
 
+    def job_for(self, watch_id: int):
+        """The scheduled job that checks this watch's subject, if any."""
+        job_id = self._watch_job.get(watch_id)
+        return self.scheduler.get_job(job_id) if job_id and self.scheduler.running else None
+
     def next_run(self, watch_id: int) -> datetime | None:
-        job = self.scheduler.get_job(f"watch-{watch_id}") if self.scheduler.running else None
+        job = self.job_for(watch_id)
         if job and job.next_run_time:
             return job.next_run_time.astimezone(IST).replace(tzinfo=None, microsecond=0)
         return None
 
     # ------------------------------------------------------------------ polling
     async def poll_watch(self, watch_id: int, force: bool = False) -> PollResult:
-        # Manual checks and scheduled checks must not race on the same watch.
-        async with self._watch_locks[watch_id]:
-            return await self._poll_watch(watch_id, force)
-
-    async def _poll_watch(self, watch_id: int, force: bool = False) -> PollResult:
+        """Check one watch now. Its whole subject is fetched once, so other people's
+        watches on the same movie, date and theatre are updated in the same pass."""
         with Session(db.engine) as s:
             w = s.get(Watch, watch_id)
             if w is None:
                 return PollResult(watch_id, ok=False, skipped="watch not found")
             if not w.active and not force:
                 return PollResult(watch_id, ok=False, skipped="watch paused")
-            source = w.source
-            spec = spec_for(w)
-            city_name = w.city_name
-            user_id = w.user_id
-            owner = s.get(User, w.user_id)
-            owner_email = owner.email if owner else None
-            h = s.get(SourceHealth, source)
-            backoff_until = h.backoff_until if h else None
+            key = subject_key(w.source, spec_for(w))
+        results = await self._check(key, forced={watch_id} if force else set())
+        return results.get(watch_id) or PollResult(watch_id, ok=False, skipped="watch paused")
 
+    async def check_subject(self, key: tuple) -> dict[int, PollResult]:
+        """Scheduled job: fetch a subject once and notify its observers."""
+        return await self._check(key, forced=set())
+
+    def _subject(self, key: tuple, forced: set[int]) -> ShowSubject:
+        """Build the subject for `key` from the database: every active watch with that key
+        (plus forced ones, even if paused) is attached as an observer."""
+        source = key[0]
+        subject = ShowSubject(source, key)
+        with Session(db.engine) as s:
+            rows = s.exec(select(Watch).where(Watch.source == source)).all()
+            for w in rows:
+                if not (w.active or w.id in forced):
+                    continue
+                spec = spec_for(w)
+                if subject_key(source, spec) != key:
+                    continue
+                owner = s.get(User, w.user_id)
+                subject.attach(WatchObserver(w.id, spec, w.user_id, owner.email if owner else None,
+                                             w.city_name, force=w.id in forced))
+        return subject
+
+    def _backing_off(self, source: str) -> datetime | None:
+        with Session(db.engine) as s:
+            h = s.get(SourceHealth, source)
+            return h.backoff_until if h and h.backoff_until and h.backoff_until > now_ist() else None
+
+    async def _check(self, key: tuple, forced: set[int]) -> dict[int, PollResult]:
+        source = key[0]
+        subject = self._subject(key, forced)
+        if not subject.observers:
+            return {}
         adapter = get_adapter(source)
         if adapter is None:
-            return self._mark_watch(watch_id, PollResult(watch_id, ok=False,
-                                                         error=f"unknown source {source!r}"))
-        if not force and backoff_until and backoff_until > now_ist():
-            msg = f"{source} is backing off until {backoff_until:%H:%M:%S}"
-            return self._mark_watch(watch_id, PollResult(watch_id, ok=False, skipped=msg, error=msg))
+            return {wid: self._mark_watch(wid, PollResult(wid, ok=False, error=f"unknown source {source!r}"))
+                    for wid in subject.observers}
+        until = self._backing_off(source)
+        if until and not forced:
+            msg = f"{source} is backing off until {until:%H:%M:%S}"
+            return {wid: self._mark_watch(wid, PollResult(wid, ok=False, skipped=msg, error=msg))
+                    for wid in subject.observers}
 
         async with self._source_locks[source]:
-            # A queued poll may have waited behind another movie's request. Honor
-            # pauses, completed watches and newly imposed backoff before fetching.
-            with Session(db.engine) as s:
-                queued_watch = s.get(Watch, watch_id)
-                if queued_watch is None:
-                    return PollResult(watch_id, ok=False, skipped="watch not found")
-                spec = spec_for(queued_watch)
-                if not force:
-                    if not queued_watch.active:
-                        return PollResult(watch_id, ok=False, skipped="watch paused")
-                    h = s.get(SourceHealth, source)
-                    if h and h.backoff_until and h.backoff_until > now_ist():
-                        return PollResult(watch_id, ok=False, skipped="source is backing off")
+            # A queued check may have waited behind another movie's request. Honor pauses,
+            # finished watches and newly imposed backoff before fetching.
+            subject = self._subject(key, forced)
+            if not subject.observers:
+                return {}
+            if not forced and self._backing_off(source):
+                return {wid: PollResult(wid, ok=False, skipped="source is backing off")
+                        for wid in subject.observers}
             try:
-                snap = await adapter.fetch_shows(spec)
+                snap = await adapter.fetch_shows(subject.fetch_spec)
             except SourceError as e:
                 await self._record_failure(source, e)
-                return self._mark_watch(watch_id, PollResult(watch_id, ok=False, error=str(e)))
+                return {wid: self._mark_watch(wid, PollResult(wid, ok=False, error=str(e)))
+                        for wid in subject.observers}
             except Exception as e:  # noqa: BLE001
-                log.exception("poll failed for watch %s", watch_id)
+                log.exception("fetch failed for %s", subject_job_id(key))
                 err = SourceError(f"{e.__class__.__name__}: {e}")
                 await self._record_failure(source, err)
-                return self._mark_watch(watch_id, PollResult(watch_id, ok=False, error=str(err)))
+                return {wid: self._mark_watch(wid, PollResult(wid, ok=False, error=str(err)))
+                        for wid in subject.observers}
 
+        # Once per fetch, however many people are watching.
         self._record_success(source)
         if snap.venue_screens:
             with Session(db.engine) as s:
                 for vid, (vname, screens) in snap.venue_screens.items():
                     record_screens(s, source, vid, vname, screens)
+        return await subject.notify(self, snap)
+
+    async def _apply(self, obs: WatchObserver, source: str, snap: ShowSnapshot) -> PollResult:
+        """One observer's reaction to a fetched snapshot: its own filters, status, alerts."""
+        watch_id, spec, force = obs.watch_id, obs.spec, obs.force
+        user_id, owner_email, city_name = obs.user_id, obs.owner_email, obs.city_name
         result = PollResult(watch_id, ok=True, movie_status=snap.movie_status)
 
         with Session(db.engine, expire_on_commit=False) as s:

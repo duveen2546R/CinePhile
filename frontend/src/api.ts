@@ -161,6 +161,10 @@ export const api = {
   login: (email: string, password: string) =>
     req<User>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   logout: () => req<void>("/auth/logout", { method: "POST" }),
+  forgot: (email: string) =>
+    req<{ message: string }>("/auth/forgot", { method: "POST", body: JSON.stringify({ email }) }),
+  reset: (token: string, password: string) =>
+    req<User>("/auth/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
   watches: () => req<Watch[]>("/watches"),
   createWatch: (w: NewWatch) => req<Watch>("/watches", { method: "POST", body: JSON.stringify(w) }),
   updateWatch: (id: number, patch: Partial<Watch>) =>

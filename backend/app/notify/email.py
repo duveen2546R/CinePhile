@@ -405,3 +405,27 @@ def render_welcome(name: str, to: str, app_url: str) -> EmailMessage:
                 "If that wasn't you, you can ignore this email."),
     )
     return EmailMessage("Welcome to Cinephile 🎟️", html_body, text, [to])
+
+
+def render_password_reset(name: str, to: str, link: str, minutes: int) -> EmailMessage:
+    first = name.split()[0] if name.strip() else "there"
+    text = (
+        f"Hi {first},\n\n"
+        "Someone asked to reset the password for your Cinephile account.\n\n"
+        f"Choose a new password here (the link works once, for {minutes} minutes):\n{link}\n\n"
+        "If you didn't ask for this, ignore this email. Your password stays the same."
+    )
+    body = (
+        _p(f"Hi {_e(first)}, someone asked to reset the password for your Cinephile account.")
+        + _p(f"The button works once and expires in {minutes} minutes.")
+        + _button("Choose a new password", link)
+        + _p(f'<span style="font-size:13px;color:{MUTED};">Button not working? Paste this into your browser:<br>'
+             f'<a href="{_e(link)}" style="color:{SOFT};word-break:break-all;">{_e(link)}</a></span>', 13)
+    )
+    html_body = _layout(
+        preheader="Choose a new password for your Cinephile account.",
+        kicker="Password reset", headline=f"Choose a new {_accent('password.')}", body=body,
+        footer=("If you didn't ask for this, ignore this email. Your password stays the same "
+                "and nobody can change it without this link."),
+    )
+    return EmailMessage("Reset your Cinephile password", html_body, text, [to])

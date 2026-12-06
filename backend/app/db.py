@@ -13,7 +13,7 @@ from sqlmodel import Session, SQLModel, create_engine
 from .config import BACKEND_DIR, settings
 
 TABLES = ("users", "auth_sessions", "watches", "snapshots", "show_events",
-          "notification_logs", "source_health", "theatre_screens")
+          "notification_logs", "source_health", "theatre_screens", "password_resets")
 
 
 # Supabase's own certificate authority (https://supabase.com/docs/guides/platform/ssl-enforcement),

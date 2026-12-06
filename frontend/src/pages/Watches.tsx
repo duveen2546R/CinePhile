@@ -21,6 +21,20 @@ function dateRange(w: Watch) {
   return "";
 }
 
+/** "Mon, 7 Dec 2026" for one day, otherwise the short range ("from 21 Dec", "Any date"). */
+function watchDate(w: Watch) {
+  if (w.date_from && (!w.date_to || w.date_to === w.date_from))
+    return new Date(w.date_from + "T00:00:00").toLocaleDateString("en-IN", {
+      weekday: "short", day: "numeric", month: "short", year: "numeric",
+    });
+  return dateRange(w) || "Any date";
+}
+
+/** Screens picked at one theatre, e.g. ["SCREEN 1", "LASER 4"]. Empty = any screen. */
+function screensAt(w: Watch, venueId: string) {
+  return w.screens.filter((k) => k.split(":")[0] === venueId).map((k) => k.split(":").slice(1).join(":"));
+}
+
 /** What the card says. Always about this watch's own dates and theatres, never the whole city. */
 type Status = { text: string; detail?: string; tone: "open" | "maybe" | "wait" | "error" };
 
@@ -97,6 +111,23 @@ export function Posters({
 }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [, tick] = useState(0);
+  // Theatre names, looked up per site and city (watches only store theatre ids).
+  const [venueNames, setVenueNames] = useState<Record<string, Record<string, string>>>({});
+  const cityKeys = useMemo(
+    () => [...new Set(watches.filter((w) => w.venue_ids.length).map((w) => `${w.source}|${w.city_code}`))].sort().join(","),
+    [watches],
+  );
+  useEffect(() => {
+    for (const key of cityKeys ? cityKeys.split(",") : []) {
+      if (venueNames[key]) continue;
+      const [source, city] = key.split("|");
+      api
+        .venues(source, city)
+        .then((vs) => setVenueNames((cur) => ({ ...cur, [key]: Object.fromEntries(vs.map((v) => [v.id, v.name])) })))
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cityKeys]);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 15000);
     return () => clearInterval(t);
@@ -145,16 +176,43 @@ export function Posters({
             <p className={`poster-status tone-${st.tone}`}>{st.text}</p>
             {st.detail && <p className="poster-detail">{st.detail}</p>}
             {w.completed && <p className="poster-detail">Monitoring finished. No further automatic checks.</p>}
-            <p className="poster-meta">
-              {(w.source === "district"
-                ? [w.language || "Any language", w.screens.length ? w.screens.map((x) => x.split(":").slice(1).join(":")).join(" / ") : "Any screen"]
-                : [w.language || "Any language"]).concat([
-                w.venue_ids.length ? `${w.venue_ids.length} theatre${w.venue_ids.length === 1 ? "" : "s"}` : "All theatres",
-                dateRange(w) || "Any date",
-              ]).join(", ")}
-              <br />
-              Checked {fmtAgo(w.last_polled_at)}
-            </p>
+            <dl className="poster-facts">
+              <div>
+                <dt>{w.venue_ids.length > 1 ? "Theatres" : "Theatre"}</dt>
+                <dd>
+                  {w.venue_ids.length ? (
+                    w.venue_ids.map((vid) => {
+                      const scr = screensAt(w, vid);
+                      return (
+                        <span key={vid} className="fact-theatre">
+                          {venueNames[`${w.source}|${w.city_code}`]?.[vid] ?? `Theatre ${vid}`}
+                          {w.source === "district" && (
+                            <small>{scr.length ? `Screen${scr.length === 1 ? "" : "s"}: ${scr.join(", ")}` : "Any screen"}</small>
+                          )}
+                        </span>
+                      );
+                    })
+                  ) : (
+                    "All theatres"
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Date</dt>
+                <dd>{watchDate(w)}</dd>
+              </div>
+              <div>
+                <dt>Language</dt>
+                <dd>{w.language || "Any language"}</dd>
+              </div>
+              {w.source !== "district" && w.formats.length > 0 && (
+                <div>
+                  <dt>Format</dt>
+                  <dd>{w.formats.join(", ")}</dd>
+                </div>
+              )}
+            </dl>
+            <p className="poster-meta">Checked {fmtAgo(w.last_polled_at)}</p>
             {w.last_error && st.tone === "error" && <p className="error small">{w.last_error}</p>}
             <div className="text-actions">
               {!w.completed && <button
@@ -191,8 +249,10 @@ export function Posters({
 }
 
 export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCreated: (w: Watch) => void }>(
-  function AddWatch({ sources, onCreated }, movieRef) {
-    const [source, setSource] = useState(sources[0]?.name ?? "bookmyshow");
+  function AddWatch({ sources: allSources, onCreated }, movieRef) {
+    // The demo source is a developer tool: people only pick real ticketing sites.
+    const sources = useMemo(() => allSources.filter((s) => s.name !== "fake"), [allSources]);
+    const [source, setSource] = useState(sources[0]?.name ?? "district");
     const [cities, setCities] = useState<City[]>([]);
     const [city, setCity] = useState("");
     const [movie, setMovie] = useState<{ id: string; name: string } | null>(null);
@@ -318,16 +378,18 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
     return (
       <form className="add-form" onSubmit={submit}>
         <div className="field-row">
-          <label>
-            Ticketing site
-            <select value={source} onChange={(e) => setSource(e.target.value)}>
-              {sources.map((s) => (
-                <option key={s.name} value={s.name}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {sources.length > 1 && (
+            <label>
+              Ticketing site
+              <select value={source} onChange={(e) => setSource(e.target.value)}>
+                {sources.map((s) => (
+                  <option key={s.name} value={s.name}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {cities.length ? (
             <CityPicker cities={cities} value={city} onChange={setCity} />
           ) : (

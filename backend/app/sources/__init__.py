@@ -16,9 +16,12 @@ def _build() -> dict[str, SourceAdapter]:
     # Keep District as the default for existing users.
     adapters: dict[str, SourceAdapter] = {
         "district": DistrictAdapter(min_interval=settings.source_min_interval_seconds),
-        "bookmyshow": BookMyShowAdapter(min_interval=settings.source_min_interval_seconds,
-                                        proxy=settings.bookmyshow_proxy_url),
     }
+    # Off by default: BookMyShow refuses cloud-server IPs (see bookmyshow_proxy_url). While
+    # off it isn't offered on the site, can't be picked for a watch and is never fetched.
+    if settings.enable_bookmyshow:
+        adapters["bookmyshow"] = BookMyShowAdapter(min_interval=settings.source_min_interval_seconds,
+                                                   proxy=settings.bookmyshow_proxy_url)
     if settings.enable_fake_source:
         adapters["fake"] = FakeAdapter()
     return adapters

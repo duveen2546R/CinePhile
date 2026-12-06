@@ -123,6 +123,15 @@ class WatchSpec:
     stop_when_open: bool = False  # booking-only poll: stop fetching once a match is confirmed
 
 
+def default_fetch_key(spec: WatchSpec) -> tuple:
+    """Every field except the watch id: only identical watches share a fetch. Adapters
+    whose fetch reads fewer fields define their own fetch_key (see District)."""
+    return (spec.city_code, spec.movie_id, spec.movie_query.strip().lower(),
+            tuple(sorted(spec.venue_ids)), tuple(sorted(f.upper() for f in spec.formats)),
+            (spec.language or "").lower(), tuple(sorted(spec.screens)), spec.date_from, spec.date_to,
+            spec.stop_when_open)
+
+
 class SourceError(Exception):
     """A source failed. `blocked` means the site refused us (403/429/challenge)."""
 

@@ -373,3 +373,28 @@ select option { background: var(--surface); color: var(--fg); }
 .chip-label { margin-left: 8px; padding: 2px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700;
   letter-spacing: 0.04em; background: rgba(242, 242, 240, 0.14); }
 .chip.on .chip-label { background: rgba(0, 0, 0, 0.12); }
+
+/* watch card facts: theatre (with screens), date, language */
+.poster-facts { margin: 12px 0 0; display: grid; gap: 8px; font-size: 14px; }
+.poster-facts > div { display: grid; grid-template-columns: 74px 1fr; gap: 10px; align-items: baseline; }
+.poster-facts dt { color: var(--muted); font-size: 12px; font-weight: 600; }
+.poster-facts dd { margin: 0; color: var(--fg); min-width: 0; overflow-wrap: anywhere; display: grid; gap: 6px; }
+.fact-theatre { display: grid; gap: 1px; line-height: 1.35; }
+.fact-theatre small { color: var(--soft); font-size: 12.5px; }
+
+/* alerts page */
+.sub-gap { margin-top: 36px; }
+.lead-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.lead-row .lead { margin: 0; }
+
+/* signed-out pages */
+.auth-nav { display: flex; gap: 8px; }
+.auth.landing { align-items: center; }
+.landing-cta { display: grid; gap: 14px; justify-items: start; }
+.form-page { margin-top: clamp(24px, 6vw, 80px); }
+.form-page .auth-intro { display: grid; gap: 16px; align-content: start; }
+.form-page .view-title { font-size: clamp(44px, 5vw, 84px); }
+.link-hint { color: var(--soft); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; justify-self: start; }
+.link-hint:hover { color: var(--fg); }
+.notice-box { background: var(--surface); border-radius: 12px; padding: 16px 18px; font-size: 16px; line-height: 1.5; }
+.row-actions { display: flex; gap: 8px; flex-wrap: wrap; }

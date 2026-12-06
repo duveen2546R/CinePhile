@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     # Route only BookMyShow requests through this proxy, e.g. http://user:pass@host:port
     # (http, https or socks5). Empty = connect directly, which works from a home network.
     bookmyshow_proxy_url: str = ""
+    # BookMyShow is hidden for now. ENABLE_BOOKMYSHOW=true brings it back everywhere.
+    enable_bookmyshow: bool = False
+
+    @field_validator("enable_bookmyshow", mode="before")
+    @classmethod
+    def _blank_is_off(cls, v):
+        return False if v is None or (isinstance(v, str) and not v.strip()) else v
 
     scheduler_enabled: bool = True
     enable_fake_source: bool = True  # a demo source for trying the app without hitting real sites

@@ -400,6 +400,14 @@ class DistrictAdapter:
         q = query.lower().strip()
         return [m for m in movies if not q or q in m.name.lower() or q == m.id.lower()]
 
+    def fetch_key(self, spec: WatchSpec) -> tuple:
+        """What fetch_shows reads: city, movie, date and theatres. Language, screens and
+        formats are applied afterwards per watch, so they don't split a shared check."""
+        m = re.search(r"MV(\d+)", spec.movie_id or spec.movie_query or "")
+        movie = f"MV{m.group(1)}" if m else spec.movie_query.strip().lower()
+        return (slugify(spec.city_code), movie, spec.date_from, spec.date_to,
+                tuple(sorted(spec.venue_ids)))
+
     async def fetch_shows(self, spec: WatchSpec) -> ShowSnapshot:
         city = slugify(spec.city_code)
         movie_id = spec.movie_id

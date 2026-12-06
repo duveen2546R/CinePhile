@@ -1,16 +1,20 @@
 import { AppSettings, fmtAgo, NotificationLog, Source } from "../api";
 
+/** What each email was, in the reader's words. Internal kinds (test emails) are left out. */
 const KIND: Record<string, string> = {
   digest: "Ticket alert",
-  degraded: "Site warning",
-  test: "Test",
+  degraded: "Site notice",
   welcome: "Welcome",
+  password_reset: "Password reset",
 };
+
+/** Sites people can actually watch. The demo source is a developer tool, never shown here. */
+const shownSources = (sources: Source[]) => sources.filter((s) => s.name !== "fake");
 
 export function Sites({ sources }: { sources: Source[] }) {
   return (
     <ul className="sites">
-      {sources.map((s) => {
+      {shownSources(sources).map((s) => {
         const h = s.health;
         const state = !h || (!h.last_ok_at && !h.last_error) ? "idle" : h.degraded ? "down" : "ok";
         return (
@@ -18,12 +22,14 @@ export function Sites({ sources }: { sources: Source[] }) {
             <span className="site-name">{s.label}</span>
             <span className="site-state">
               {state === "idle"
-                ? "Not checked yet"
+                ? "Ready. Checks start when you add a watch."
                 : state === "down"
-                  ? `Not responding. Next try ${fmtAgo(h!.backoff_until)}.`
-                  : `Working. Last answer ${fmtAgo(h!.last_ok_at)}.`}
+                  ? "Not responding right now. We'll keep trying automatically."
+                  : `Working normally. Last checked ${fmtAgo(h!.last_ok_at)}.`}
             </span>
-            {state === "down" && h?.last_error && <span className="site-why">{h.last_error}</span>}
+            {state === "down" && (
+              <span className="site-why">Alerts from {s.label} may be delayed until it's back.</span>
+            )}
           </li>
         );
       })}
@@ -35,11 +41,17 @@ export function Alerts({
   settings,
   notifications,
   sources,
+  desktopAlerts,
+  onEnableDesktop,
 }: {
   settings: AppSettings | null;
   notifications: NotificationLog[];
   sources: Source[];
+  desktopAlerts: boolean;
+  onEnableDesktop?: () => void;
 }) {
+  const emails = notifications.filter((n) => n.kind in KIND).slice(0, 8);
+  const canNotify = typeof Notification !== "undefined";
 
   return (
     <div className="alerts">
@@ -47,26 +59,42 @@ export function Alerts({
         <h3 className="sub">Email</h3>
         {settings?.email_configured ? (
           <p className="lead">
-            Alerts go to <strong>{settings.alert_email_to}</strong> via {settings.email_provider}.
+            We email your alerts to <strong>{settings.alert_email_to}</strong> the moment tickets open.
           </p>
         ) : (
           <p className="lead warn">
-            Email isn't set up on this server yet, so alerts only show here. Add <code>BREVO_API_KEY</code> and a verified{" "}
-            <code>ALERT_EMAIL_FROM</code> to <code>.env</code> and restart the backend.
+            Email alerts are paused right now. New alerts still appear on this page and under New shows.
           </p>
         )}
 
-        {notifications.length > 0 && (
+        <h3 className="sub sub-gap">On this computer</h3>
+        {!canNotify ? (
+          <p className="lead">This browser doesn't support desktop notifications.</p>
+        ) : desktopAlerts ? (
+          <p className="lead">Desktop notifications are on. You'll also hear a chime while Cinephile is open.</p>
+        ) : (
+          <div className="lead-row">
+            <p className="lead">Get a desktop notification as well as the email, while Cinephile is open.</p>
+            {onEnableDesktop && (
+              <button className="btn-ghost" onClick={onEnableDesktop}>
+                Turn on notifications
+              </button>
+            )}
+          </div>
+        )}
+
+        <h3 className="sub sub-gap">Recent emails</h3>
+        {emails.length === 0 ? (
+          <p className="lead muted">No emails yet. Your first ticket alert will show up here.</p>
+        ) : (
           <ul className="log">
-            {notifications.slice(0, 8).map((n) => (
+            {emails.map((n) => (
               <li key={n.id} className={n.status}>
-                <span className="log-kind">{KIND[n.kind] ?? n.kind}</span>
+                <span className="log-kind">{KIND[n.kind]}</span>
                 <span className="log-subject">{n.subject}</span>
                 <span className="log-status">
-                  {n.status === "sent" ? "Accepted by email provider" : n.status === "skipped" ? "Not sent, email is off" : "Failed"},{" "}
-                  {fmtAgo(n.sent_at)}
+                  {n.status === "sent" ? "Sent" : "Not delivered"}, {fmtAgo(n.sent_at)}
                 </span>
-                {n.status !== "sent" && n.error && <span className="error small">{n.error}</span>}
               </li>
             ))}
           </ul>
@@ -76,15 +104,10 @@ export function Alerts({
       <div>
         <h3 className="sub">Ticketing sites</h3>
         <Sites sources={sources} />
-        {settings && (
-          <p className="muted small">
-            Active watches target a check every {Math.max(settings.poll_seconds, settings.poll_min_seconds)} seconds,
-            with a little variation. Checks stop when matching bookings are confirmed open. Each site gets at most
-            one request every {settings.source_min_interval_seconds} seconds, so busy queues and site rate limits can
-            delay alerts. Live updates appear as soon as a check finishes; email delivery can take longer.
-          </p>
-        )}
-
+        <p className="muted small">
+          We check each of your watches every few seconds and stop once tickets for your date, theatre, screen and
+          language are confirmed open.
+        </p>
       </div>
     </div>
   );

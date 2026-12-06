@@ -51,16 +51,18 @@ export function Theatres({ sources }: { sources: Source[] }) {
   return (
     <div className="theatre-browser">
       <div className="field-row">
-        <label>
-          Ticketing site
-          <select value={source} onChange={(e) => setSource(e.target.value)}>
-            {browsable.map((s) => (
-              <option key={s.name} value={s.name}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        {browsable.length > 1 && (
+          <label>
+            Ticketing site
+            <select value={source} onChange={(e) => setSource(e.target.value)}>
+              {browsable.map((s) => (
+                <option key={s.name} value={s.name}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <CityPicker cities={cities} value={city} onChange={setCity} />
       </div>
       <p className="lead">

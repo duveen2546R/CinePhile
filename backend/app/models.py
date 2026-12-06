@@ -44,6 +44,19 @@ class AuthSession(SQLModel, table=True):
     expires_at: NaiveDatetime
 
 
+class PasswordReset(SQLModel, table=True):
+    """A "forgot password" link. Only a SHA-256 of the emailed token is stored; single use."""
+
+    __tablename__ = "password_resets"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    token_hash: str = Field(index=True, unique=True)
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    created_at: NaiveDatetime = Field(default_factory=now_ist)
+    expires_at: NaiveDatetime
+    used_at: Optional[NaiveDatetime] = None
+
+
 class Watch(SQLModel, table=True):
     __tablename__ = "watches"
 
