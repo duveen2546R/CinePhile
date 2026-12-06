@@ -287,7 +287,8 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
         .cities(source)
         .then((c) => {
           setCities(c);
-          setCity((cur) => (c.find((x) => x.code === cur) ? cur : (c[0]?.code ?? "")));
+          // No default city: people type theirs ("Enter the city").
+          setCity((cur) => (c.find((x) => x.code === cur) ? cur : ""));
         })
         .catch(() => setCities([]));
     }, [source]);
@@ -483,7 +484,9 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
 
         <fieldset>
           <legend>Theatres in {cityName ?? "this city"}{district ? " (required)" : ""}</legend>
-          <TheatreList
+          {!city ? (
+            <span className="hint">Enter the city to see its theatres.</span>
+          ) : <TheatreList
             venues={venues}
             loading={venuesLoading}
             error={venuesError}
@@ -495,7 +498,7 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
               setVenueIds(toggle(venueIds, id));
             }}
             sourceLabel={sources.find((s) => s.name === source)?.label}
-          />
+          />}
           {!venueIds.length && venues.length > 0 && (
             <span className="hint">
               {district ? `Tick at least one theatre (up to ${DISTRICT_MAX_THEATRES}).` : "Leave all unticked to watch every theatre."}

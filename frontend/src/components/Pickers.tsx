@@ -49,7 +49,7 @@ export function CityPicker({
         aria-autocomplete="list"
         aria-activedescendant={open && matches.length ? `${listId}-${activeIndex}` : undefined}
         value={query ?? selected?.name ?? ""}
-        placeholder={cities.length ? `Search ${cities.length} cities` : "Loading cities…"}
+        placeholder={cities.length ? "Enter the city" : "Loading cities…"}
         onFocus={(e) => {
           setOpen(true);
           setActive(0);
@@ -305,7 +305,14 @@ export function MoviePicker({
           aria-controls={listId}
           aria-autocomplete="list"
           value={query ?? value?.name ?? ""}
-          placeholder={loading && !movies.length ? "Loading movies…" : `Pick from ${movies.length} movies, or type to search`}
+          disabled={!city}
+          placeholder={
+            !city
+              ? "Enter the city first"
+              : loading && !movies.length
+                ? "Loading movies…"
+                : `Pick from ${movies.length} movies, or type to search`
+          }
           onFocus={(e) => {
             setOpen(true);
             e.currentTarget.select();

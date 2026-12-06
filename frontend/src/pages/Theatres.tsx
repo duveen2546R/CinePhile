@@ -23,7 +23,8 @@ export function Theatres({ sources }: { sources: Source[] }) {
       .cities(source)
       .then((c) => {
         setCities(c);
-        setCity((cur) => (c.find((x) => x.code === cur) ? cur : (c[0]?.code ?? "")));
+        // Keep the city you last looked at; otherwise start empty ("Enter the city").
+        setCity((cur) => (c.find((x) => x.code === cur) ? cur : ""));
       })
       .catch(() => setCities([]));
   }, [source]);
@@ -78,7 +79,11 @@ export function Theatres({ sources }: { sources: Source[] }) {
           that your watches come across are added too.
         </p>
       )}
-      <TheatreList venues={venues} loading={loading} error={error} sourceLabel={label} />
+      {city ? (
+        <TheatreList venues={venues} loading={loading} error={error} sourceLabel={label} />
+      ) : (
+        <p className="hint">Enter the city to see its theatres.</p>
+      )}
     </div>
   );
 }
