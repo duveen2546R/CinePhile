@@ -25,6 +25,7 @@ from .notify.email import render_degraded, render_digest
 from .notify.service import send_and_log
 from .sources import get_adapter
 from .sources.base import Show, SourceError, WatchSpec
+from .theatres import record_screens
 from .timeutil import IST, now_ist
 
 log = logging.getLogger("cinephile.poller")
@@ -48,6 +49,7 @@ def spec_for(w: Watch) -> WatchSpec:
     return WatchSpec(
         city_code=w.city_code, movie_query=w.movie_query, movie_id=w.movie_id,
         venue_ids=list(w.venue_ids or []), formats=list(w.formats or []), language=w.language,
+        screens=list(w.screens or []),
         date_from=w.date_from, date_to=w.date_to, watch_id=w.id, stop_when_open=True,
     )
 
@@ -223,6 +225,10 @@ class Poller:
                 return self._mark_watch(watch_id, PollResult(watch_id, ok=False, error=str(err)))
 
         self._record_success(source)
+        if snap.venue_screens:
+            with Session(db.engine) as s:
+                for vid, (vname, screens) in snap.venue_screens.items():
+                    record_screens(s, source, vid, vname, screens)
         result = PollResult(watch_id, ok=True, movie_status=snap.movie_status)
 
         with Session(db.engine, expire_on_commit=False) as s:

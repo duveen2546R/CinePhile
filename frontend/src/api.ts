@@ -11,6 +11,8 @@ export type Watch = {
   venue_ids: string[];
   formats: string[];
   language: string | null;
+  /** "<theatre id>:<screen>", e.g. "1022274:AUDI 5". Empty = any screen. */
+  screens: string[];
   date_from: string | null;
   date_to: string | null;
   poll_seconds: number | null;
@@ -102,9 +104,14 @@ export type NewWatch = {
   venue_ids: string[];
   formats: string[];
   language?: string;
+  screens?: string[];
   date_from?: string;
   date_to?: string;
 };
+
+/** A screen remembered at a theatre; last_seen = when it last had a show listed. */
+export type Screen = { venue_id: string; name: string; formats: string[]; last_seen?: string };
+export type WatchOptions = { languages: string[]; screens: Screen[] };
 
 let onUnauthorized: () => void = () => {};
 /** Called whenever the backend says the session is gone (expired or signed out elsewhere). */
@@ -165,6 +172,8 @@ export const api = {
   movieList: (source: string, city: string, refresh = false) =>
     req<MovieList>(`/sources/${source}/movie-list?${q({ city, ...(refresh ? { refresh: "true" } : {}) })}`),
   venues: (source: string, city: string) => req<Venue[]>(`/sources/${source}/venues?${q({ city })}`),
+  watchOptions: (source: string, city: string, movie: string, venues: string[]) =>
+    req<WatchOptions>(`/sources/${source}/watch-options?${q({ city, movie, venues: venues.join(",") })}`),
   settings: () => req<AppSettings>("/settings"),
   notifications: () => req<NotificationLog[]>("/notifications?limit=20"),
 };

@@ -152,108 +152,123 @@ def email_provider_label() -> str:
 
 
 # --------------------------------------------------------------------------- templates
-# Emails mirror the site: salmon pink, a black band, the heavy slab CINEPHILE wordmark,
-# bold black type, black buttons and playbill-style show rows divided by black rules.
-# Built the way email clients need it: tables, inline styles, no external CSS. Web fonts
-# load in Apple Mail; Gmail and Outlook fall back to Impact / Arial Black, which keep the
-# heavy, condensed feel.
+# Emails mirror the site: pure black, off-white tight grotesk, a serif italic "Cinephile."
+# wordmark, a huge light headline with one serif italic accent, rounded dark cards with small
+# ✳ chips, and pill buttons. Built the way email clients need it: tables, inline styles, no
+# external CSS. Web fonts load in Apple Mail; Gmail and Outlook fall back to Helvetica/Arial
+# and Georgia italic, which keep the same feel.
 
 _e = html.escape
 
-PINK = "#eeaaa7"
-INK = "#000000"
-MUTED = "#6e4d4b"
-GREEN = "#0f6a3c"
-AMBER = "#8a5200"
-SLAB = "'Alfa Slab One', Impact, Haettenschweiler, 'Arial Narrow Bold', 'Arial Black', sans-serif"
+BG = "#000000"
+FG = "#f2f2f0"
+MUTED = "#8c8c8a"   # solid stand-in for 40 % off-white (email clients mishandle alpha)
+SOFT = "#b4b4b1"
+LINE = "#262626"
+SURFACE = "#1e1e1e"
+GREEN = "#7ee2a8"
+AMBER = "#f1c27a"
 SANS = "'Inter Tight', 'Helvetica Neue', Helvetica, Arial, sans-serif"
-FONTS_LINK = ('<link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Inter+Tight:wght@600;700;800;900'
-              '&display=swap" rel="stylesheet">')
+SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif"
+FONTS_LINK = ('<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,300;0,400;0,500;0,600;'
+              '1,600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">')
 
 
-def _button(label: str, url: str) -> str:
+def _chip(label: str, light: bool = False) -> str:
+    bg, fg = (FG, BG) if light else (SURFACE, FG)
+    return (f'<span style="display:inline-block;background:{bg};color:{fg};border-radius:6px;padding:8px 14px 9px;'
+            f'font-family:{SANS};font-size:12px;font-weight:600;line-height:1;">&#10035;&nbsp;{_e(label)}</span>')
+
+
+def _button(label: str, url: str, light: bool = True) -> str:
+    bg, fg = (FG, BG) if light else (SURFACE, FG)
     return (
         '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
-        f'<td bgcolor="{INK}" style="background:{INK};border-radius:5px;">'
-        f'<a href="{_e(url)}" target="_blank" style="display:inline-block;padding:13px 24px;font-family:{SANS};'
-        f'font-size:17px;font-weight:800;color:{PINK};text-decoration:none;letter-spacing:-0.2px;">{_e(label)}</a>'
+        f'<td bgcolor="{bg}" style="background:{bg};border-radius:999px;">'
+        f'<a href="{_e(url)}" target="_blank" style="display:inline-block;padding:17px 30px;font-family:{SANS};'
+        f'font-size:14px;font-weight:600;color:{fg};text-decoration:none;border-radius:999px;">{_e(label)}</a>'
         "</td></tr></table>"
     )
 
 
 def _layout(*, preheader: str, kicker: str, headline: str, body: str, footer: str) -> str:
-    """The shared frame: black band, wordmark, kicker + headline, content, footer."""
+    """The shared frame: wordmark + pill, chip kicker, big headline, content, footer."""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">
+<meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark">
 {FONTS_LINK}
 <title>Cinephile</title></head>
-<body style="margin:0;padding:0;background:{PINK};">
-<span style="display:none;max-height:0;overflow:hidden;opacity:0;color:{PINK};">{_e(preheader)}</span>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{PINK}" style="background:{PINK};">
-<tr><td style="background:{INK};height:12px;line-height:12px;font-size:0;">&nbsp;</td></tr>
-<tr><td align="center" style="padding:0 16px;">
+<body style="margin:0;padding:0;background:{BG};">
+<span style="display:none;max-height:0;overflow:hidden;opacity:0;color:{BG};">{_e(preheader)}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{BG}" style="background:{BG};">
+<tr><td align="center" style="padding:0 18px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;">
-<tr><td style="padding:30px 0 18px;border-bottom:2px solid {INK};">
-  <div style="font-family:{SLAB};font-size:54px;line-height:0.95;color:{INK};letter-spacing:-1px;">CINEPHILE</div>
+<tr><td style="padding:34px 0 10px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td style="font-family:{SERIF};font-style:italic;font-size:38px;line-height:1;color:{FG};letter-spacing:-0.5px;">Cinephile.</td>
+    <td align="right"><span style="display:inline-block;background:{SURFACE};color:{FG};border-radius:999px;padding:12px 22px;
+      font-family:{SANS};font-size:13px;font-weight:600;">Ticket alerts</span></td>
+  </tr></table>
 </td></tr>
-<tr><td style="padding:28px 0 6px;font-family:{SANS};">
-  <div style="font-size:15px;font-weight:800;color:{MUTED};letter-spacing:-0.1px;">{_e(kicker)}</div>
-  <div style="font-size:34px;line-height:1.08;font-weight:900;color:{INK};letter-spacing:-1.2px;padding-top:6px;">{headline}</div>
-</td></tr>
-<tr><td style="padding:10px 0 8px;font-family:{SANS};color:{INK};">{body}</td></tr>
-<tr><td style="padding:26px 0 40px;border-top:2px solid {INK};font-family:{SANS};font-size:13px;line-height:1.5;
-  font-weight:600;color:{MUTED};">{footer}</td></tr>
+<tr><td style="padding:46px 0 0;">{_chip(kicker)}</td></tr>
+<tr><td style="padding:18px 0 30px;font-family:{SANS};font-size:46px;line-height:1.0;font-weight:400;color:{FG};
+  letter-spacing:-2px;">{headline}</td></tr>
+<tr><td style="padding:0 0 10px;font-family:{SANS};color:{FG};">{body}</td></tr>
+<tr><td style="padding:26px 0 44px;border-top:1px solid {LINE};font-family:{SANS};font-size:13px;line-height:1.6;
+  color:{MUTED};">{footer}</td></tr>
 </table></td></tr></table></body></html>"""
 
 
 def _p(text_html: str, size: int = 17) -> str:
-    return (f'<p style="margin:0 0 16px;font-size:{size}px;line-height:1.45;font-weight:600;'
-            f'letter-spacing:-0.2px;color:{INK};">{text_html}</p>')
+    return (f'<p style="margin:0 0 18px;font-size:{size}px;line-height:1.5;font-weight:400;'
+            f'letter-spacing:-0.1px;color:{SOFT};">{text_html}</p>')
+
+
+def _accent(text: str) -> str:
+    """A serif italic word inside a headline, like the site's statement."""
+    return f'<em style="font-family:{SERIF};font-style:italic;font-weight:400;letter-spacing:-0.5px;">{_e(text)}</em>'
 
 
 def _opened_block(e: ShowEvent, where: str, already: bool) -> str:
-    """Bookings-open card: solid black when confirmed, dashed outline when only probable."""
+    """Bookings-open card: light chip when confirmed, dark chip when only probable."""
     likely = e.confidence == "likely"
     when = f"{e.show_datetime:%a %d %b}" if e.show_datetime else ""
-    label = "Movie booking unconfirmed" if likely else "Bookings are " + ("already open" if already else "open")
+    label = "Unconfirmed" if likely else ("Already open" if already else "Tickets opened")
     note = ("Your theatre opened this date, but District doesn't confirm which movie until closer to "
             "the day. Check before booking.") if likely else ""
-    bg, fg, border = (PINK, INK, f"3px dashed {INK}") if likely else (INK, PINK, f"3px solid {INK}")
-    title_color = INK if likely else "#ffffff"
     btn = ""
     if e.booking_url:
-        btn = (f'<a href="{_e(e.booking_url)}" target="_blank" style="display:inline-block;margin-top:14px;'
-               f'padding:11px 20px;background:{fg};color:{bg};font-family:{SANS};font-size:16px;font-weight:800;'
-               f'text-decoration:none;border-radius:5px;">Book on {_e(e.source.title())}</a>')
+        btn = ('<div style="padding-top:22px;">' + _button(f"Book on {e.source.title()}", e.booking_url) + "</div>")
     return (
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 22px;">'
-        f'<tr><td bgcolor="{bg}" style="background:{bg};border:{border};padding:20px 22px;font-family:{SANS};">'
-        f'<div style="font-size:14px;font-weight:800;color:{fg};">{_e(label)}{_e(where)}</div>'
-        f'<div style="font-family:{SLAB};font-size:36px;line-height:1.02;color:{title_color};padding:6px 0 4px;">{_e(e.movie_name)}</div>'
-        + (f'<div style="font-size:20px;font-weight:900;color:{fg};letter-spacing:-0.5px;">{_e(when)}</div>' if when else "")
-        + (f'<div style="font-size:14px;font-weight:600;color:{fg};padding-top:8px;line-height:1.4;">{_e(note)}</div>' if note else "")
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 26px;">'
+        f'<tr><td bgcolor="{SURFACE}" style="background:{SURFACE};border-radius:8px;padding:22px 22px 24px;font-family:{SANS};">'
+        f'{_chip(label, light=not likely)}'
+        f'<div style="font-size:34px;line-height:1.02;font-weight:500;color:{FG};letter-spacing:-1.4px;padding:22px 0 6px;">'
+        f'{_e(e.movie_name)} <span style="color:{MUTED};font-weight:300;">&rarr;</span></div>'
+        + (f'<div style="font-size:18px;color:{MUTED};letter-spacing:-0.2px;">{_e(when)}{_e(where)}</div>'
+           if when or where else "")
+        + (f'<div style="font-size:14px;color:{SOFT};padding-top:12px;line-height:1.45;">{_e(note)}</div>' if note else "")
         + btn + "</td></tr></table>"
     )
 
 
 def _show_row(s: ShowEvent) -> str:
-    """One playbill row: date and time, title, theatre and format, Book button."""
+    """One row: date and time, title, theatre and format, Book pill."""
     day = f"{s.show_datetime:%a %d %b}" if s.show_datetime else ""
     time = f"{s.show_datetime:%I:%M %p}".lstrip("0").lower().replace(" ", "") if s.show_datetime else ""
     details = ", ".join(x for x in (s.format, s.language) if x)
-    book = (f'<a href="{_e(s.booking_url)}" target="_blank" style="display:inline-block;padding:9px 16px;'
-            f'background:{INK};color:{PINK};font-family:{SANS};font-size:15px;font-weight:800;text-decoration:none;'
-            f'border-radius:5px;white-space:nowrap;">Book</a>') if s.booking_url else ""
+    book = (f'<a href="{_e(s.booking_url)}" target="_blank" style="display:inline-block;padding:11px 18px;'
+            f'background:{FG};color:{BG};font-family:{SANS};font-size:13px;font-weight:600;text-decoration:none;'
+            f'border-radius:999px;white-space:nowrap;">Book</a>') if s.booking_url else ""
     return (
-        f'<tr><td style="border-top:2px solid {INK};padding:16px 0;">'
+        f'<tr><td style="border-top:1px solid {LINE};padding:18px 0;">'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
         f'<td valign="top" style="font-family:{SANS};">'
-        f'<div style="font-size:15px;font-weight:900;color:{INK};letter-spacing:-0.2px;">{_e(day)} &nbsp;{_e(time)}</div>'
-        f'<div style="font-family:{SLAB};font-size:26px;line-height:1.05;color:{INK};padding:4px 0 2px;">{_e(s.movie_name)}</div>'
-        f'<div style="font-size:15px;font-weight:700;color:{INK};">{_e(s.venue_name or "")}</div>'
-        f'<div style="font-size:14px;font-weight:800;color:{MUTED};padding-top:2px;">{_e(details)}</div>'
+        f'<div style="font-size:13px;font-weight:600;color:{MUTED};">{_e(day)} &nbsp;{_e(time)}</div>'
+        f'<div style="font-size:24px;line-height:1.1;font-weight:500;color:{FG};letter-spacing:-0.8px;padding:6px 0 4px;">{_e(s.movie_name)}</div>'
+        f'<div style="font-size:15px;color:{SOFT};">{_e(s.venue_name or "")}</div>'
+        f'<div style="font-size:13px;color:{MUTED};padding-top:2px;">{_e(details)}</div>'
         "</td>"
         f'<td valign="middle" align="right" width="80" style="padding-left:12px;">{book}</td>'
         "</tr></table></td></tr>"
@@ -263,7 +278,7 @@ def _show_row(s: ShowEvent) -> str:
 def _footer(reason: str) -> str:
     app = settings.app_url.rstrip("/")
     return (f"All times are IST. {_e(reason)}<br>"
-            f'<a href="{_e(app)}" target="_blank" style="color:{INK};font-weight:800;">Manage your watches</a>')
+            f'<a href="{_e(app)}" target="_blank" style="color:{FG};font-weight:600;">Manage your watches &rarr;</a>')
 
 
 def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None = None,
@@ -294,16 +309,16 @@ def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None 
                        f"{s.show_datetime:%a %d %b %I:%M %p}")
         else:
             subject = f"🎟️ {label}: {movie}{where}{on(opened[0])}"
-        headline = f"{_e(movie)}{_e(on(opened[0]))}"
+        headline = f"{_e(movie)}{_e(on(opened[0]))} is {_accent('open.')}"
     elif len(shows) == 1 and len(movies) == 1:
         s = shows[0]
         subject = (f"🎟️ {s.movie_name} – {s.format} at {s.venue_name}, "
                    f"{s.show_datetime:%a %d %b %I:%M %p}")
-        headline = f"New show for {_e(s.movie_name)}"
+        headline = f"A new {_accent('show')} for {_e(s.movie_name)}"
     else:
         n = len(shows)
         subject = f"🎟️ {n} new show{'s' if n != 1 else ''}: {', '.join(movies)}{where}"
-        headline = f"{n} new show{'s' if n != 1 else ''} for {_e(', '.join(movies))}"
+        headline = f"{n} new {_accent('show' + ('s' if n != 1 else ''))} for {_e(', '.join(movies))}"
 
     # plain-text part
     text_lines: list[str] = []
@@ -323,11 +338,11 @@ def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None 
     body = "".join(_opened_block(e, where, already) for e in opened)
     if shows:
         if opened:
-            body += _p("<b>Shows found so far:</b>", 16)
+            body += _p(f'<b style="color:{FG};font-weight:600;">Shows found so far</b>', 15)
         body += (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
                  f'style="margin-bottom:4px;">'
                  + "".join(_show_row(s) for s in shows) + "</table>")
-    kicker = f"Ticket alert{where}" if not opened else ("Bookings opened" + where)
+    kicker = f"Ticket alert{where}" if not opened else ("Tickets opened" + where)
     html_body = _layout(
         preheader=subject.removeprefix("🎟️ "),
         kicker=kicker,
@@ -346,11 +361,11 @@ def render_degraded(source: str, error: str, backoff_minutes: int, to: list[str]
     body = (
         _p(f"{_e(source)} keeps refusing or failing Cinephile's checks, so alerts from it are paused. "
            f"We'll keep retrying, next in about {backoff_minutes} min, and alerts resume on their own once it answers.")
-        + f'<div style="border:2px dashed {INK};padding:12px 14px;font-family:Menlo,Consolas,monospace;'
-          f'font-size:13px;line-height:1.4;color:{INK};margin:4px 0 18px;">{_e(error)}</div>'
+        + f'<div style="background:{SURFACE};border-radius:8px;padding:14px 16px;font-family:Menlo,Consolas,monospace;'
+          f'font-size:13px;line-height:1.45;color:{SOFT};margin:4px 0 18px;">{_e(error)}</div>'
     )
     html_body = _layout(preheader=f"{source} isn't answering; alerts from it are paused.",
-                        kicker="Site warning", headline=f"{_e(source)} isn't responding", body=body,
+                        kicker="Site warning", headline=f"{_e(source)} isn't {_accent('responding.')}", body=body,
                         footer=_footer("You're getting this because you have a watch on this site."))
     return EmailMessage(subject, html_body, text, to)
 
@@ -360,7 +375,7 @@ def render_test(to: str) -> EmailMessage:
     body = (_p("This is a test from Cinephile. Ticket alerts will arrive at this address the moment "
                "a show you're watching opens.")
             + _button("Open Cinephile", settings.app_url))
-    html_body = _layout(preheader=text, kicker="Test email", headline="Your alerts are set up.",
+    html_body = _layout(preheader=text, kicker="Test email", headline=f"Your alerts are {_accent('set up.')}",
                         body=body, footer=_footer("You asked for this test email in Cinephile."))
     return EmailMessage(subject="✅ Cinephile test email", html=html_body, text=text, to=[to])
 
@@ -385,7 +400,7 @@ def render_welcome(name: str, to: str, app_url: str) -> EmailMessage:
     )
     html_body = _layout(
         preheader="Your account is ready. Add a watch and we'll email you the moment tickets open.",
-        kicker="Your account is ready", headline=f"Welcome, {_e(first)}.", body=body,
+        kicker="Your account is ready", headline=f"Welcome, {_accent(first + '.')}", body=body,
         footer=("You're getting this because this address was used to sign up for Cinephile. "
                 "If that wasn't you, you can ignore this email."),
     )

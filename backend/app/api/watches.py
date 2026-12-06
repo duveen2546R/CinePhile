@@ -5,7 +5,7 @@ from sqlmodel import Session, col, select
 from ..auth import current_user
 from ..db import get_session
 from ..models import Snapshot, User, Watch
-from ..schemas import FILTER_FIELDS, WatchCreate, WatchUpdate
+from ..schemas import FILTER_FIELDS, WatchCreate, WatchUpdate, district_problem
 from ..scheduler import interval_for, poller, watch_completed
 from ..sources import adapters
 
@@ -64,11 +64,20 @@ def update_watch(watch_id: int, body: WatchUpdate, s: Session = Depends(get_sess
                  user: User = Depends(current_user)):
     w = _owned(s, watch_id, user)
     changes = body.model_dump(exclude_unset=True)
+    if w.source == "district":
+        changes.pop("formats", None)
+        if "date_from" in changes and "date_to" not in changes:
+            changes["date_to"] = changes["date_from"]
     rebaseline = any(k in FILTER_FIELDS and getattr(w, k) != v for k, v in changes.items())
     for k, v in changes.items():
         setattr(w, k, v)
     if w.date_from and w.date_to and w.date_to < w.date_from:
         raise HTTPException(422, "date_to is before date_from")
+    if w.source == "district" and changes.get("active", True) is not False:
+        problem = district_problem(w.movie_id, list(w.venue_ids or []), w.date_from, w.date_to,
+                                   w.language, list(w.screens or []))
+        if problem:
+            raise HTTPException(422, problem)
     if rebaseline:
         s.execute(delete(Snapshot).where(Snapshot.watch_id == watch_id))
         w.last_polled_at = None

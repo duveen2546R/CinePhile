@@ -71,7 +71,7 @@ def test_booking_opened_sends_single_digest(client, fake, sender):
     r = client.post(f"/api/watches/{w['id']}/poll").json()
     assert sorted(e["kind"] for e in r["new_events"]) == ["booking_opened", "new_show", "new_show"]
     assert len(sender.sent) == 1
-    assert "Bookings are open" in sender.sent[0].html
+    assert "Tickets opened" in sender.sent[0].html
 
 
 def test_manual_release_and_filter_change_rebaselines(client, fake, sender):

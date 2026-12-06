@@ -65,6 +65,9 @@ def _applied_migrations(conn, names: list[str]) -> set[str]:
                 "20261205010000_watch_status_by_date.sql": has_column("snapshots", "open_dates"),
                 "20261206000000_theatre_open_dates.sql": has_column("snapshots", "venue_open_dates"),
                 "20261206010000_likely_theatre_dates.sql": has_column("snapshots", "venue_likely_dates"),
+                "20261206020000_watch_screens.sql": has_column("watches", "screens"),
+                "20261206030000_theatre_screens.sql": conn.execute(
+                    "select to_regclass('public.theatre_screens') is not null").fetchone()[0],
             }
             inferred = [n for n in names if markers.get(n)]
         for n in inferred:

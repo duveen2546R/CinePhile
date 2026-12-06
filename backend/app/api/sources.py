@@ -12,6 +12,7 @@ from ..notify.service import send_and_log
 from ..sources import adapters, get_adapter
 from ..sources.base import SourceError
 from ..sources.fake import FakeAdapter
+from ..theatres import known_screens, record_screens
 
 router = APIRouter(tags=["sources"], dependencies=[Depends(current_user)])
 
@@ -97,6 +98,36 @@ async def venues(name: str, city: str, s: Session = Depends(get_session),
     if not found and error is not None:
         raise _bad_gateway(error)
     return sorted(found.values(), key=lambda x: x["name"].lower())
+
+
+@router.get("/sources/{name}/watch-options")
+async def watch_options(name: str, city: str, movie: str = "", venues: str = "",
+                        s: Session = Depends(get_session)):
+    """The real screens at the chosen theatres and the movie's language versions, for the
+    watch form. Screens seen today are stored, then every stored screen is returned, so a
+    screen idle today still shows. Only sources that can read screens offer this (District)."""
+    a = _adapter(name)
+    if not hasattr(a, "theatre_options"):
+        raise HTTPException(404, f"{name} doesn't list screens")
+    venue_ids = [v for v in venues.split(",") if v.strip()][:5]
+    theatre_langs: set[str] = set()
+    live_error: SourceError | None = None
+    for vid in venue_ids:
+        try:
+            found, langs, vname = await a.theatre_options(vid)
+        except SourceError as e:  # stored screens still answer
+            live_error = e
+            continue
+        theatre_langs |= set(langs)
+        record_screens(s, name, vid, vname, found)
+    screens = known_screens(s, name, venue_ids)
+    try:
+        movie_langs = await a.movie_languages(city, movie) if movie else []
+    except SourceError as e:
+        live_error, movie_langs = e, []
+    if live_error and not screens and not movie_langs:
+        raise _bad_gateway(live_error)
+    return {"languages": movie_langs or sorted(theatre_langs), "screens": screens}
 
 
 @router.post("/sources/fake/release")

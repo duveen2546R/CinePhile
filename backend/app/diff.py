@@ -63,6 +63,20 @@ def format_matches(show_format: str, wanted: list[str]) -> bool:
     return False
 
 
+def screen_key(venue_id: str, screen: str | None) -> str:
+    return f"{venue_id}:{' '.join((screen or '').upper().split())}"
+
+
+def screen_matches(show: Show, spec: WatchSpec) -> bool:
+    """Picked screens only restrict the theatres they belong to."""
+    if not spec.screens:
+        return True
+    wanted = {screen_key(*s.split(":", 1)) for s in spec.screens if ":" in s}
+    if not any(w.startswith(f"{show.venue_id}:") for w in wanted):
+        return True
+    return screen_key(show.venue_id, show.screen) in wanted
+
+
 def apply_filters(shows: list[Show], spec: WatchSpec) -> list[Show]:
     venues = set(spec.venue_ids)
     lang = spec.language.strip().lower() if spec.language else None
@@ -71,6 +85,8 @@ def apply_filters(shows: list[Show], spec: WatchSpec) -> list[Show]:
         if venues and s.venue_id not in venues:
             continue
         if not format_matches(s.format, spec.formats):
+            continue
+        if not screen_matches(s, spec):
             continue
         if lang and (s.language or "").strip().lower() != lang:
             continue
@@ -90,7 +106,7 @@ def in_range(d: date, spec: WatchSpec) -> bool:
 def _narrowed(spec: WatchSpec) -> bool:
     """True if the watch asks for specific theatres, formats or a language. Then a date being
     on sale somewhere in the city says nothing; only a matching show counts."""
-    return bool(spec.venue_ids or spec.formats or spec.language)
+    return bool(spec.venue_ids or spec.formats or spec.language or spec.screens)
 
 
 def bookings_confirmed(spec: WatchSpec, status: str | None) -> bool:
@@ -100,7 +116,7 @@ def bookings_confirmed(spec: WatchSpec, status: str | None) -> bool:
     its 'likely' evidence never establishes the movie. Keep checking those cases.
     """
     return (status == SHOWS_FOUND
-            or (status == OPEN_AT_THEATRE and not spec.formats and not spec.language)
+            or (status == OPEN_AT_THEATRE and not spec.formats and not spec.language and not spec.screens)
             or (status == DATES_OPEN and not _narrowed(spec)))
 
 
@@ -133,8 +149,8 @@ def _open_buckets(spec: WatchSpec, shows: list[Show], open_dates: set[date] | No
     dates = {s.show_datetime.date() for s in shows}
     if open_dates and not _narrowed(spec):
         dates |= {d for d in open_dates if in_range(d, spec)}
-    # Theatre dates identify the movie, but not its language or format.
-    if not spec.formats and not spec.language:
+    # Theatre dates identify the movie, but not its language, format or screen.
+    if not spec.formats and not spec.language and not spec.screens:
         dates |= theatre_dates(spec, open_dates, venue_dates)
     dates = {d for d in dates if in_range(d, spec)}
     if spec.date_from is None and spec.date_to is None:

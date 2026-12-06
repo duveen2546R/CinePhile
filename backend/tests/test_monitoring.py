@@ -195,3 +195,26 @@ async def test_unidentified_activity_waits_then_alerts_despite_legacy_notice(cli
     assert len(sender.sent) == 1
     finished = client.get(f"/api/watches/{watch['id']}").json()
     assert finished['completed'] and not finished['active']
+
+
+async def test_each_check_stores_the_screens_it_saw(client, fake, monkeypatch):
+    from sqlmodel import Session
+    from app import db
+    from app.theatres import known_screens
+
+    day = date(2026, 12, 20)
+    watch = create_watch(client, venue_ids=['V1'], date_from=str(day), date_to=str(day))
+    seen = [[{'name': 'AUDI 5', 'formats': ['IMAX 2D']}], [{'name': 'AUDI 5', 'formats': ['IMAX 3D']},
+                                                          {'name': 'AUDI 1', 'formats': ['2D']}]]
+
+    async def fetch(spec):
+        return ShowSnapshot(BOOKABLE, 'FAKE-DUNE3', 'Dune', shows=[], open_dates=[],
+                            venue_screens={'V1': ('Demo Hall', seen.pop(0))})
+
+    monkeypatch.setattr(fake, 'fetch_shows', fetch)
+    poller = Poller()
+    assert (await poller.poll_watch(watch['id'])).ok
+    assert (await poller.poll_watch(watch['id'])).ok
+    with Session(db.engine) as s:
+        got = known_screens(s, 'fake', ['V1'])
+    assert [(x['name'], x['formats']) for x in got] == [('AUDI 1', ['2D']), ('AUDI 5', ['IMAX 2D', 'IMAX 3D'])]

@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     max_backoff_seconds: int = 1800  # 30 min cap on exponential backoff
     failures_before_degraded: int = 3  # generic errors before the source is marked unhealthy
 
+    # BookMyShow's Cloudflare refuses most cloud-server IPs (Render, AWS, GCP) with HTTP 403.
+    # Route only BookMyShow requests through this proxy, e.g. http://user:pass@host:port
+    # (http, https or socks5). Empty = connect directly, which works from a home network.
+    bookmyshow_proxy_url: str = ""
+
     scheduler_enabled: bool = True
     enable_fake_source: bool = True  # a demo source for trying the app without hitting real sites
 

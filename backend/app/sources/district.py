@@ -13,9 +13,14 @@ adapter never sends one.
   for the FIRST bookable date in the city's default language, every cinema with
   its sessions (time, screen format, language, seats left).
 
-Coverage limit: other dates and languages are only reachable through query-string
-URLs, which robots.txt disallows. So District alerts cover "bookings opened" and
-new shows on the first open date in the default language, not every date.
+* One theatre on one date:  /movies/cinema-CD<id>?fromdate=YYYY-MM-DD
+  Every session at that theatre that day, for every movie and language, with its
+  screen ("AUDI 5"), screen format and language.
+
+District's robots.txt disallows URLs with query strings. The owner of this app chose
+to read the dated theatre page anyway (one request per watched theatre per check),
+because it is the only page that shows screens and languages for dates after the
+first. Nothing else uses a query string, and _get only sends one when asked to.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ import html
 import json
 import re
 import time
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Optional
 
@@ -62,8 +68,8 @@ CITY_NAMES = {"new-delhi": "Delhi / NCR", "vizag": "Vizag (Visakhapatnam)", "ben
 CITIES_TTL = 24 * 3600
 VENUES_TTL = 6 * 3600
 MOVIES_TTL = 15 * 60
-CINEMA_TTL = 90  # theatre pages: shared by watches, re-read at most every 90 s
-MAX_THEATRE_PAGES = 5  # the movie list refreshes at least this often
+CINEMA_TTL = 10  # theatre pages: shared by watches, re-read at most every 10 s (each check)
+MAX_THEATRE_PAGES = 5  # matches schemas.DISTRICT_MAX_THEATRES
 
 _CARD_RE = re.compile(
     r'<a href="(?:https://www\.district\.in)?/movies/([a-z0-9-]+)-CD(\d+)"[^>]*>(.*?)</a>', re.S
@@ -172,6 +178,70 @@ def parse_cinema_page(page: str, cinema_id: str) -> tuple[set, set[str]]:
     return dates, movies
 
 
+def _cinema_state(page: str, cinema_id: str) -> dict:
+    m = _NEXT_DATA_RE.search(page)
+    if not m:
+        return {}
+    try:
+        state = json.loads(m.group(1))["props"]["pageProps"]["data"]["serverState"]
+    except (ValueError, KeyError, TypeError):
+        return {}
+    if not isinstance(state, dict):
+        return {}
+    return state.get(str(cinema_id)) or next(iter(state.values()), {}) or {}
+
+
+def _cinema_sessions(c: dict) -> list[dict]:
+    out = [s for a in (c.get("arrangedSessions") or []) for s in (a.get("sessions") or [])]
+    return out or list(((c.get("pageData") or {}).get("sessions")) or [])
+
+
+def parse_cinema_day(page: str, cinema_id: str, *, booking_url: str) -> tuple[set, list[Show]]:
+    """(dates on sale at the theatre, every session shown on the page) from a theatre page.
+    Show.movie_id is the District content id prefixed with MV, like the movie pages."""
+    c = _cinema_state(page, cinema_id)
+    meta = c.get("meta") or {}
+    cname = (meta.get("cinema") or {}).get("name") or str(cinema_id)
+    names = {str(x.get("contentId")): x.get("name") for x in (meta.get("groupedMovies") or []) + (meta.get("movies") or [])
+             if x.get("contentId")}
+    dates = set()
+    for d in ((c.get("data") or {}).get("sessionDates")) or []:
+        try:
+            dates.add(datetime.strptime(str(d)[:10], "%Y-%m-%d").date())
+        except ValueError:
+            pass
+    shows: list[Show] = []
+    for s in _cinema_sessions(c):
+        try:
+            when = datetime.fromisoformat((s.get("showTimeLocal") or "")[:19])
+        except ValueError:
+            continue
+        content = str(s.get("contentId") or "")
+        if not content:
+            continue
+        shows.append(Show(
+            venue_id=str(cinema_id), venue_name=cname, movie_id=f"MV{content}",
+            movie_name=names.get(content) or f"MV{content}", show_datetime=when,
+            format=(s.get("scrnFmt") or "2D").strip(), language=s.get("lang") or s.get("languageLabel"),
+            booking_url=booking_url, availability=_availability(s),
+            screen=" ".join((s.get("audi") or "").split()) or None,
+        ))
+    return dates, shows
+
+
+def theatre_screens(shows: list[Show]) -> list[dict]:
+    """[{name: "AUDI 5", formats: ["IMAX 2D", "IMAX 3D"]}, ...] seen in a theatre's sessions."""
+    found: dict[str, set[str]] = {}
+    for s in shows:
+        if s.screen:
+            found.setdefault(s.screen.upper(), set()).add(s.format)
+
+    def order(name: str):
+        num = re.search(r"\d+", name)
+        return (int(num.group()) if num else 10_000, name)
+    return [{"name": n, "formats": sorted(found[n])} for n in sorted(found, key=order)]
+
+
 def _availability(s: dict[str, Any]) -> Optional[str]:
     avail, total = s.get("avail"), s.get("total")
     if isinstance(avail, int) and avail <= 0:
@@ -253,10 +323,12 @@ class DistrictAdapter:
         self._venues: dict[str, tuple[float, list[Venue]]] = {}
         self._movies: dict[str, tuple[float, list[Movie]]] = {}
         self._cinemas: dict[str, tuple[float, tuple[set, set[str]]]] = {}
+        self._cinema_days: dict[tuple[str, str], tuple[float, tuple[set, list[Show]]]] = {}
+        self._first_pages: dict[str, tuple[float, tuple[set, list[Show]]]] = {}
 
-    async def _get(self, url: str) -> tuple[int, str]:
-        if "?" in url:
-            raise ValueError("District's robots.txt disallows URLs with query strings")
+    async def _get(self, url: str, *, dated_theatre_page: bool = False) -> tuple[int, str]:
+        if "?" in url and not dated_theatre_page:
+            raise ValueError("only the dated theatre page may use a query string")
         async with self.throttle:
             try:
                 r = await self.client.get(url, headers={"Accept": "text/html,application/xml"})
@@ -333,7 +405,9 @@ class DistrictAdapter:
         if status == 404:
             return ShowSnapshot(NOT_LISTED, movie_id, None, url, [])
         snap = parse_movie_page(page, movie_id=movie_id, page_url=url)
-        if spec.venue_ids and snap.movie_status == BOOKABLE:
+        if spec.venue_ids and spec.date_from and (spec.date_to in (None, spec.date_from)):
+            await self._add_dated_theatre_shows(spec, snap, movie_id, url)
+        elif spec.venue_ids and snap.movie_status == BOOKABLE:
             # District's movie page only has times for the first date. Each watched theatre's
             # own page lists every date on sale there, which shows when your date opens.
             snap.venue_open_dates, snap.venue_likely_dates = {}, {}
@@ -354,6 +428,85 @@ class DistrictAdapter:
                     if likely:
                         snap.venue_likely_dates[vid] = likely
         return snap
+
+    async def _add_dated_theatre_shows(self, spec: WatchSpec, snap: ShowSnapshot, movie_id: str,
+                                       movie_url: str) -> None:
+        """Exact sessions of this movie at each watched theatre on the watched date, with
+        screen and language, from the theatre's dated page."""
+        day = spec.date_from
+        known = {s.key(self.name) for s in snap.shows}
+        snap.venue_open_dates = {}
+        for vid in spec.venue_ids[:MAX_THEATRE_PAGES]:
+            dates, sessions = await self.cinema_day(vid, day)
+            if sessions:
+                snap.venue_screens = snap.venue_screens or {}
+                snap.venue_screens[vid] = (sessions[0].venue_name, theatre_screens(sessions))
+            mine = [s for s in sessions if s.movie_id == movie_id and s.show_datetime.date() == day]
+            if mine:
+                snap.venue_open_dates[vid] = sorted(dates | {day})
+            for sh in mine:
+                if sh.key(self.name) in known:
+                    continue
+                known.add(sh.key(self.name))
+                snap.shows.append(replace(sh, movie_name=snap.movie_name or sh.movie_name))
+        # Shows from the movie page carry no screen; prefer the theatre page's copy.
+        by_key = {}
+        for sh in snap.shows:
+            k = sh.key(self.name)
+            if k not in by_key or (sh.screen and not by_key[k].screen):
+                by_key[k] = sh
+        snap.shows = list(by_key.values())
+        if any(s.show_datetime.date() == day for s in snap.shows):
+            snap.movie_status = BOOKABLE
+            snap.open_dates = sorted(set(snap.open_dates) | {day})
+
+    async def cinema_day(self, cinema_id: str, day) -> tuple[set, list[Show]]:
+        """Dates on sale at a theatre and every session there on `day` (all movies)."""
+        key = (str(cinema_id), day.isoformat())
+        cached = self._cinema_days.get(key)
+        if cached and time.monotonic() - cached[0] < CINEMA_TTL:
+            return cached[1]
+        page_url = f"{BASE_URL}/movies/cinema-CD{cinema_id}"
+        status, page = await self._get(f"{page_url}?fromdate={day.isoformat()}", dated_theatre_page=True)
+        result = (parse_cinema_day(page, cinema_id, booking_url=page_url) if status == 200 else (set(), []))
+        self._cinema_days[key] = (time.monotonic(), result)
+        return result
+
+    async def theatre_options(self, cinema_id: str) -> tuple[list[dict], list[str], Optional[str]]:
+        """(screens, languages, theatre name) at a theatre, from its own page (first open date)."""
+        cached = self._first_pages.get(str(cinema_id))
+        if cached and time.monotonic() - cached[0] < VENUES_TTL:
+            dates, shows = cached[1]
+        else:
+            page_url = f"{BASE_URL}/movies/cinema-CD{cinema_id}"
+            status, page = await self._get(page_url)
+            dates, shows = parse_cinema_day(page, cinema_id, booking_url=page_url) if status == 200 else (set(), [])
+            self._first_pages[str(cinema_id)] = (time.monotonic(), (dates, shows))
+        langs = sorted({s.language for s in shows if s.language})
+        return theatre_screens(shows), langs, (shows[0].venue_name if shows else None)
+
+    async def movie_languages(self, city_code: str, movie_id: str) -> list[str]:
+        """Every language version District lists for a movie in a city."""
+        city = slugify(city_code)
+        status, page = await self._get(f"{BASE_URL}/movies/movie-movie-tickets-in-{city}-{movie_id}")
+        if status != 200:
+            return []
+        m = _NEXT_DATA_RE.search(page)
+        try:
+            state = json.loads(m.group(1))["props"]["pageProps"]["data"]["serverState"] if m else {}
+        except (ValueError, KeyError, TypeError):
+            return []
+        langs: list[str] = []
+        for c in (state.get("movieContents") or {}).values():
+            for g in c.get("languageFormatGroups") or []:
+                lang = g.get("lang") or g.get("language")
+                if lang and lang not in langs:
+                    langs.append(lang)
+        for g in (state.get("movieSessions") or {}).values() if not langs else ():
+            for lang in ((g.get("meta") or {}).get("movie") or {}).get("languages") or []:
+                if isinstance(lang, str) and lang not in langs:
+                    langs.append(lang)
+        return langs
 
     async def _cinema(self, cinema_id: str) -> tuple[set, set[str]]:
         cached = self._cinemas.get(cinema_id)

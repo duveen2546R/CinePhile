@@ -13,12 +13,14 @@ class BookMyShowTransport(httpx.AsyncBaseTransport):
     limits are still returned to the adapter and handled by its normal backoff.
     """
 
-    def __init__(self):
+    def __init__(self, proxy: str | None = None):
         self._session: AsyncSession | None = None
+        self.proxy = (proxy or "").strip() or None
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if self._session is None:
-            self._session = AsyncSession(impersonate="chrome", timeout=(10, 20))
+            kwargs = {"proxy": self.proxy} if self.proxy else {}
+            self._session = AsyncSession(impersonate="chrome", timeout=(10, 20), **kwargs)
         # curl supplies the User-Agent and compression headers matching its profile.
         headers = {k: v for k, v in request.headers.items()
                    if k not in {"user-agent", "accept-encoding", "host", "connection"}}
@@ -27,7 +29,9 @@ class BookMyShowTransport(httpx.AsyncBaseTransport):
                 request.method, str(request.url), headers=headers, allow_redirects=False,
             )
         except RequestsError as exc:
-            raise httpx.RequestError(str(exc), request=request) from exc
+            # curl's message can quote the proxy URL, password included: never pass it on.
+            msg = str(exc).replace(self.proxy, "<proxy>") if self.proxy else str(exc)
+            raise httpx.RequestError(msg, request=request) from None
         return httpx.Response(
             # curl already decompresses the body; don't ask httpx to decode it again.
             response.status_code, headers=[(k, v) for k, v in response.headers.multi_items()

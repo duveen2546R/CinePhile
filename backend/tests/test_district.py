@@ -1,7 +1,7 @@
 """District adapter, against small made-up pages in the same shape as district.in's."""
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 
 import httpx
 import pytest
@@ -12,7 +12,9 @@ from app.sources.district import (
     parse_cinemas_page,
     parse_city_movies,
     parse_city_sitemap,
+    parse_cinema_day,
     parse_movie_page,
+    theatre_screens,
 )
 
 SITEMAP = """<?xml version="1.0"?><urlset>
@@ -241,4 +243,77 @@ async def test_unlisted_theatre_dates_from_first_open_date_are_likely():
                                          venue_ids=["444"]))
     assert snap.venue_open_dates == {}
     assert {k: [str(d) for d in v] for k, v in snap.venue_likely_dates.items()} == {"444": ["2026-12-17", "2026-12-18"]}
+    await a.aclose()
+
+
+def dated_cinema_page(cid, dates, sessions, movies):
+    state = {str(cid): {
+        "meta": {"cinema": {"name": "Big Screens, Chennai"},
+                 "groupedMovies": [{"contentId": int(m), "name": n} for m, n in movies.items()]},
+        "data": {"sessionDates": dates},
+        "arrangedSessions": [{"sessions": sessions}],
+    }}
+    data = {"props": {"pageProps": {"data": {"serverState": state}}}}
+    return f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>'
+
+
+def dsession(content, when, fmt, lang, audi):
+    return {"contentId": content, "showTimeLocal": when, "scrnFmt": fmt, "lang": lang, "audi": audi,
+            "avail": 40, "total": 100}
+
+
+DAY_SESSIONS = [
+    dsession(207332, "2026-12-20T19:45:00", "IMAX 2D", "English", "AUDI 5"),
+    dsession(207332, "2026-12-20T13:00:00", "2D", "Tamil", "AUDI  2"),
+    dsession(176276, "2026-12-20T10:00:00", "3D", "Tamil", "AUDI 7"),
+]
+
+
+def test_dated_theatre_page_gives_screen_format_and_language():
+    page = dated_cinema_page(333, ["2026-12-06", "2026-12-20"], DAY_SESSIONS,
+                             {"207332": "Dune: Part Three", "176276": "Ramayana"})
+    dates, shows = parse_cinema_day(page, "333", booking_url="https://x/cinema-CD333")
+    assert date(2026, 12, 20) in dates
+    assert [(s.movie_id, s.screen, s.format, s.language) for s in shows] == [
+        ("MV207332", "AUDI 5", "IMAX 2D", "English"),
+        ("MV207332", "AUDI 2", "2D", "Tamil"),
+        ("MV176276", "AUDI 7", "3D", "Tamil"),
+    ]
+    assert theatre_screens(shows) == [{"name": "AUDI 2", "formats": ["2D"]},
+                                      {"name": "AUDI 5", "formats": ["IMAX 2D"]},
+                                      {"name": "AUDI 7", "formats": ["3D"]}]
+
+
+@pytest.mark.parametrize(("language", "screens", "opened"), [
+    ("English", ["333:AUDI 5"], True),
+    ("English", [], True),
+    ("English", ["333:AUDI 2"], False),
+    ("Hindi", [], False),
+    ("Tamil", ["333:AUDI 2"], True),
+])
+async def test_date_watch_reads_the_dated_theatre_page(language, screens, opened):
+    from app.diff import bookings_confirmed, detect
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(str(req.url))
+        if req.url.path.endswith("-movie-tickets-in-chennai-MV207332"):
+            return httpx.Response(200, text=movie_page([], []))  # movie page: nothing yet
+        if req.url.path == "/movies/cinema-CD333" and req.url.params.get("fromdate") == "2026-12-20":
+            return httpx.Response(200, text=dated_cinema_page(
+                333, ["2026-12-06", "2026-12-20"], DAY_SESSIONS, {"207332": "Dune: Part Three"}))
+        return httpx.Response(404, text="nope")
+
+    a = _adapter(handler)
+    day = date(2026, 12, 20)
+    spec = WatchSpec(city_code="chennai", movie_query="Dune: Part Three", movie_id="MV207332",
+                     venue_ids=["333"], language=language, screens=screens, date_from=day, date_to=day,
+                     watch_id=1)
+    snap = await a.fetch_shows(spec)
+    _, _, status = detect("district", spec, None, snap)
+    assert bookings_confirmed(spec, status) is opened
+    # every screen on the page is reported for storing, not just this movie's
+    assert [x["name"] for x in snap.venue_screens["333"][1]] == ["AUDI 2", "AUDI 5", "AUDI 7"]
+    # the only query string ever sent is the dated theatre page
+    assert [u for u in seen if "?" in u] == ["https://www.district.in/movies/cinema-CD333?fromdate=2026-12-20"]
     await a.aclose()
