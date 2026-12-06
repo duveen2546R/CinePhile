@@ -36,12 +36,17 @@ function screensAt(w: Watch, venueId: string) {
 }
 
 /** What the card says. Always about this watch's own dates and theatres, never the whole city. */
-type Status = { text: string; detail?: string; tone: "open" | "maybe" | "wait" | "error" };
+type Status = { text: string; detail?: string; tone: "open" | "maybe" | "wait" | "error" | "checking" };
+
+/** Added (or its filters changed) and the first check hasn't come back yet. */
+const awaitingFirstCheck = (w: Watch) => w.active && !w.last_polled_at && !w.last_movie_status && !w.last_error;
 
 /** District: exactly two answers for your movie, date and theatre. Nothing in between. */
 function districtStatus(w: Watch): Status {
   const range = dateRange(w);
   const forDates = range ? ` for ${range}` : "";
+  if (awaitingFirstCheck(w))
+    return { text: "Checking…", detail: "Looking up your theatre and date on District now.", tone: "checking" };
   if (bookingsConfirmed(w)) return { text: "Tickets Opened", detail: `Booking is live${forDates}${w.venue_ids.length ? " at your theatre" : ""}.`, tone: "open" };
   return {
     text: "Tickets Not Yet Released",
@@ -86,7 +91,7 @@ function watchStatus(w: Watch): Status {
     default:
       return w.last_error
         ? { text: "Couldn't check yet", tone: "error" }
-        : { text: "First check in progress", tone: "wait" };
+        : { text: "Checking…", detail: "The first check is running now.", tone: "checking" };
   }
 }
 
@@ -94,6 +99,7 @@ function watchStatus(w: Watch): Status {
 /** The small ✳ chip on the tile: a two-word version of the status. */
 function chipLabel(w: Watch, st: Status): string {
   if (!w.active && !w.completed) return "Paused";
+  if (st.tone === "checking") return "Checking";
   if (w.source === "district") return st.tone === "open" ? "Opened" : "Not released";
   if (st.tone === "open") return "Open";
   if (st.tone === "error") return "Check failed";
