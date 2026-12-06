@@ -77,7 +77,7 @@ CITIES_TTL = 24 * 3600
 VENUES_TTL = 6 * 3600
 MOVIES_TTL = 15 * 60
 CINEMA_TTL = 10  # theatre pages: shared by watches, re-read at most every 10 s (each check)
-MAX_THEATRE_PAGES = 5  # matches schemas.DISTRICT_MAX_THEATRES
+MAX_THEATRE_PAGES = 5  # new watches have one theatre (schemas.DISTRICT_MAX_THEATRES); older ones up to 5
 
 _CARD_RE = re.compile(
     r'<a href="(?:https://www\.district\.in)?/movies/([a-z0-9-]+)-CD(\d+)"[^>]*>(.*?)</a>', re.S

@@ -7,7 +7,7 @@ const FORMAT_PRESETS = ["IMAX", "4DX", "Dolby", "ScreenX", "MX4D", "3D", "2D"];
 const LANGUAGES = ["English", "Hindi", "Tamil", "Telugu", "Malayalam", "Kannada", "Marathi", "Bengali"];
 const POSTERS = ["sky", "cream", "red", "paper"] as const;
 /** Each District theatre page is read on every check; keep checks fast. Matches the backend. */
-const DISTRICT_MAX_THEATRES = 5;
+const DISTRICT_MAX_THEATRES = 1; // one theatre per watch
 
 const shortDate = (iso: string) =>
   new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
@@ -350,7 +350,7 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
       if (district && !showDate) return setError("Choose the ticketing date.");
       if (district && !venueIds.length) return setError("Choose at least one theatre.");
       if (district && venueIds.length > DISTRICT_MAX_THEATRES)
-        return setError(`Choose at most ${DISTRICT_MAX_THEATRES} theatres.`);
+        return setError("Choose one theatre. Add another watch for another theatre.");
       const body: NewWatch = {
         source,
         city_code: city,
@@ -407,8 +407,8 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
         </div>
         {source === "district" && (
           <p className="hint source-note">
-            Pick the movie, the ticketing date and your theatre (up to {DISTRICT_MAX_THEATRES}), then optionally a
-            language and the exact screens. Each watch shows one of two answers: Tickets Opened or Tickets Not Yet
+            Pick the movie, the ticketing date and your theatre, then optionally a language and the exact screens.
+            Watching another theatre too? Add a second watch. Each watch shows one of two answers: Tickets Opened or Tickets Not Yet
             Released. We check about every 15 seconds.
           </p>
         )}
@@ -483,7 +483,7 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
         </div>
 
         <fieldset>
-          <legend>Theatres in {cityName ?? "this city"}{district ? " (required)" : ""}</legend>
+          <legend>{district ? `Theatre in ${cityName ?? "this city"} (required)` : `Theatres in ${cityName ?? "this city"}`}</legend>
           {!city ? (
             <span className="hint">Enter the city to see its theatres.</span>
           ) : <TheatreList
@@ -492,16 +492,17 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
             error={venuesError}
             selected={venueIds}
             onToggle={(id) => {
-              if (district && !venueIds.includes(id) && venueIds.length >= DISTRICT_MAX_THEATRES)
-                return setError(`Choose at most ${DISTRICT_MAX_THEATRES} theatres.`);
               setError(null);
+              // District: one theatre per watch, so picking another one replaces it.
+              if (district) return setVenueIds(venueIds.includes(id) ? [] : [id]);
               setVenueIds(toggle(venueIds, id));
             }}
             sourceLabel={sources.find((s) => s.name === source)?.label}
+            single={district}
           />}
           {!venueIds.length && venues.length > 0 && (
             <span className="hint">
-              {district ? `Tick at least one theatre (up to ${DISTRICT_MAX_THEATRES}).` : "Leave all unticked to watch every theatre."}
+              {district ? "Choose your theatre." : "Leave all unticked to watch every theatre."}
             </span>
           )}
         </fieldset>

@@ -123,6 +123,7 @@ export function TheatreList({
   selected,
   onToggle,
   sourceLabel,
+  single = false,
 }: {
   venues: Venue[];
   loading?: boolean;
@@ -130,8 +131,11 @@ export function TheatreList({
   selected?: string[];
   onToggle?: (id: string) => void;
   sourceLabel?: string;
+  /** One theatre only: radio buttons instead of checkboxes. */
+  single?: boolean;
 }) {
   const [q, setQ] = useState("");
+  const group = useId();
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     return s ? venues.filter((v) => `${v.name} ${v.details ?? ""}`.toLowerCase().includes(s)) : venues;
@@ -157,7 +161,12 @@ export function TheatreList({
           <li key={v.id}>
             {onToggle ? (
               <label className="check">
-                <input type="checkbox" checked={selected?.includes(v.id) ?? false} onChange={() => onToggle(v.id)} />
+                <input
+                  type={single ? "radio" : "checkbox"}
+                  name={single ? group : undefined}
+                  checked={selected?.includes(v.id) ?? false}
+                  onChange={() => onToggle(v.id)}
+                />
                 <span>
                   <span className="t-name">{v.name}</span>
                   {v.details && <span className="t-details">{v.details}</span>}
@@ -180,7 +189,9 @@ export function TheatreList({
       {q && shown.length === 0 && <p className="hint">No theatre matches "{q}".</p>}
       {onToggle && selected && selected.length > 0 && (
         <p className="hint">
-          {selected.length} selected. Only shows at these theatres will alert you.
+          {single
+            ? `${venues.find((v) => v.id === selected[0])?.name ?? "1 theatre"} selected. Only its shows will alert you.`
+            : `${selected.length} selected. Only shows at these theatres will alert you.`}
         </p>
       )}
     </div>

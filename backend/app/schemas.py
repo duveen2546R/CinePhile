@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 # District watches always name one movie, one date and at least one theatre, so the
 # card can say exactly "Tickets Opened" or "Tickets Not Yet Released". Each theatre's
 # page is read on every check, so the count is capped to keep checks fast.
-DISTRICT_MAX_THEATRES = 5
+DISTRICT_MAX_THEATRES = 1  # one theatre per watch; add another watch for another theatre
 
 
 def district_problem(movie_id: Optional[str], venue_ids: list[str],
@@ -24,7 +24,8 @@ def district_problem(movie_id: Optional[str], venue_ids: list[str],
     if not venue_ids:
         return "District watches need at least one theatre"
     if len(venue_ids) > DISTRICT_MAX_THEATRES:
-        return f"District watches can check at most {DISTRICT_MAX_THEATRES} theatres"
+        return (f"District watches can check at most {DISTRICT_MAX_THEATRES} theatre"
+                f"{'' if DISTRICT_MAX_THEATRES == 1 else 's'}. Add another watch for another theatre.")
     for s in screens or []:
         if ":" not in s or s.split(":", 1)[0] not in venue_ids:
             return "Each screen must belong to one of the chosen theatres"
