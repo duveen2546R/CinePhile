@@ -17,8 +17,6 @@ def district_problem(movie_id: Optional[str], venue_ids: list[str],
     """Why a District watch is incomplete, or None if it has everything it needs."""
     if not (movie_id or "").strip():
         return "District watches need a movie picked from the list"
-    if not (language or "").strip():
-        return "District watches need a language"
     if not date_from or not date_to:
         return "District watches need a ticketing date"
     if date_from != date_to:

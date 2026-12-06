@@ -346,7 +346,6 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
       setError(null);
       if (!city) return setError("Choose a city.");
       if (!movie) return setError("Pick a movie from the list, or paste its link from the ticketing site.");
-      if (district && !language) return setError("Choose the language.");
       if (district && !showDate) return setError("Choose the ticketing date.");
       if (district && !venueIds.length) return setError("Choose at least one theatre.");
       if (district && venueIds.length > DISTRICT_MAX_THEATRES)
@@ -407,8 +406,8 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
         </div>
         {source === "district" && (
           <p className="hint source-note">
-            Pick the movie, its language, the ticketing date and your theatre (up to {DISTRICT_MAX_THEATRES}), then
-            optionally the exact screens. Each watch shows one of two answers: Tickets Opened or Tickets Not Yet
+            Pick the movie, the ticketing date and your theatre (up to {DISTRICT_MAX_THEATRES}), then optionally a
+            language and the exact screens. Each watch shows one of two answers: Tickets Opened or Tickets Not Yet
             Released. We check about every 15 seconds.
           </p>
         )}
@@ -455,9 +454,9 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
 
         <div className="field-row">
           <label>
-            {district ? "Language (required)" : "Language"}
-            <select value={language} required={district} onChange={(e) => setLanguage(e.target.value)}>
-              <option value="">{district ? "Choose a language" : "Any"}</option>
+            Language
+            <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+              <option value="">Any language</option>
               {[...languageChoices, ...(language && !languageChoices.includes(language) ? [language] : [])].map((l) => (
                 <option key={l}>{l}</option>
               ))}
@@ -467,8 +466,8 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
                 {optionsLoading
                   ? "Loading this movie's languages…"
                   : options?.languages.length
-                    ? "The versions District lists for this movie."
-                    : "Pick the version you want to watch."}
+                    ? "Leave on Any language to hear about every version District lists."
+                    : "Leave on Any language to hear about every version."}
               </span>
             )}
           </label>

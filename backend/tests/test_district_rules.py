@@ -1,4 +1,5 @@
-"""District watches: movie, date and theatre are mandatory; format and language are dropped."""
+"""District watches: movie, date and theatre are mandatory; language and screens are optional;
+format names are dropped (screens replace them)."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,7 +21,6 @@ def test_complete_district_watch_is_accepted_with_a_single_date():
 
 @pytest.mark.parametrize(("missing", "message"), [
     ({"movie_id": None}, "movie"),
-    ({"language": None}, "language"),
     ({"screens": ["999:AUDI 1"]}, "screen"),
     ({"date_from": None}, "date"),
     ({"venue_ids": []}, "theatre"),
@@ -30,6 +30,12 @@ def test_complete_district_watch_is_accepted_with_a_single_date():
 def test_incomplete_district_watch_is_rejected(missing, message):
     with pytest.raises(ValidationError, match=message):
         WatchCreate(**{**FULL, **missing})
+
+
+def test_language_is_optional():
+    w = WatchCreate(**{**FULL, "language": None})
+    assert w.language is None
+    assert WatchCreate(**{**FULL, "language": "  "}).language is None
 
 
 def test_other_sources_keep_optional_filters():
