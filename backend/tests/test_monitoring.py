@@ -218,3 +218,24 @@ async def test_each_check_stores_the_screens_it_saw(client, fake, monkeypatch):
     with Session(db.engine) as s:
         got = known_screens(s, 'fake', ['V1'])
     assert [(x['name'], x['formats']) for x in got] == [('AUDI 1', ['2D']), ('AUDI 5', ['IMAX 2D', 'IMAX 3D'])]
+
+
+def test_watches_stop_the_day_after_their_date(client, fake):
+    from datetime import timedelta
+    from app.timeutil import now_ist
+
+    today = now_ist().date()
+    past = create_watch(client, date_from=str(today - timedelta(days=1)), date_to=str(today - timedelta(days=1)))
+    current = create_watch(client, date_from=str(today), date_to=str(today))
+    undated = create_watch(client)
+    assert Poller().expire_watches() == 1
+    by_id = {w["id"]: w for w in client.get("/api/watches").json()}
+    assert not by_id[past["id"]]["active"] and by_id[past["id"]]["expired"] and not by_id[past["id"]]["completed"]
+    assert by_id[current["id"]]["active"] and not by_id[current["id"]]["expired"]   # today still counts
+    assert by_id[undated["id"]]["active"] and not by_id[undated["id"]]["expired"]   # no date: never expires
+    # Resuming a passed date is refused; choosing a later date works.
+    r = client.patch(f"/api/watches/{past['id']}", json={"active": True})
+    assert r.status_code == 422 and "passed" in r.json()["detail"]
+    later = str(today + timedelta(days=3))
+    again = client.patch(f"/api/watches/{past['id']}", json={"date_from": later, "date_to": later})
+    assert again.status_code == 200 and again.json()["active"] and not again.json()["expired"]

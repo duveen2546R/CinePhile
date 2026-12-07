@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     alert_email_to: str = ""
     alert_email_from: str = ""  # an exact sender address verified in Brevo
     alert_email_from_name: str = "Cinephile Alerts"
+    # Emails sent at the same time when many people are alerted at once (Brevo copes easily).
+    email_parallel: int = 10
 
     # Polling
     poll_seconds: int = 15  # target interval; requests still share the source throttle

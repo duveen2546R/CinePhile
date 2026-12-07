@@ -313,11 +313,14 @@ async def test_date_watch_reads_the_dated_theatre_page(language, screens, opened
     spec = WatchSpec(city_code="chennai", movie_query="Dune: Part Three", movie_id="MV207332",
                      venue_ids=["333"], language=language, screens=screens, date_from=day, date_to=day,
                      watch_id=1)
-    snap = await a.fetch_shows(spec)
+    shared = await a.fetch_shows(spec)
+    assert shared.all_movies                          # every movie at the theatre that day
+    snap = a.narrow_snapshot(shared, spec)
+    assert {s.movie_id for s in snap.shows} == {"MV207332"}
     _, _, status = detect("district", spec, None, snap)
     assert bookings_confirmed(spec, status) is opened
     # every screen on the page is reported for storing, not just this movie's
-    assert [x["name"] for x in snap.venue_screens["333"][1]] == ["AUDI 2", "AUDI 5", "AUDI 7"]
-    # the only query string ever sent is the dated theatre page
-    assert [u for u in seen if "?" in u] == ["https://www.district.in/movies/cinema-CD333?fromdate=2026-12-20"]
+    assert [x["name"] for x in shared.venue_screens["333"][1]] == ["AUDI 2", "AUDI 5", "AUDI 7"]
+    # the dated theatre page is the only request: the movie page isn't needed any more
+    assert seen == ["https://www.district.in/movies/cinema-CD333?fromdate=2026-12-20"]
     await a.aclose()

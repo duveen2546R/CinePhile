@@ -30,6 +30,12 @@ function watchDate(w: Watch) {
   return dateRange(w) || "Any date";
 }
 
+/** The watch's last date is before today (IST): it can't be watched again. */
+function datePassed(w: Watch) {
+  const last = w.date_to || w.date_from;
+  return !!last && last < new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
+
 /** Screens picked at one theatre, e.g. ["SCREEN 1", "LASER 4"]. Empty = any screen. */
 function screensAt(w: Watch, venueId: string) {
   return w.screens.filter((k) => k.split(":")[0] === venueId).map((k) => k.split(":").slice(1).join(":"));
@@ -57,6 +63,8 @@ function districtStatus(w: Watch): Status {
 
 /** Short headline plus one quiet detail line, always about this watch's own date and theatres. */
 function watchStatus(w: Watch): Status {
+  if (w.expired)
+    return { text: "Date passed", detail: "Tickets didn't open for this date, so checking stopped.", tone: "wait" };
   if (w.source === "district") return districtStatus(w);
   const range = dateRange(w);
   const forDates = !range ? "" : /^(from|until) /.test(range) ? ` ${range}` : ` for ${range}`;
@@ -98,6 +106,7 @@ function watchStatus(w: Watch): Status {
 
 /** The small ✳ chip on the tile: a two-word version of the status. */
 function chipLabel(w: Watch, st: Status): string {
+  if (w.expired) return "Date passed";
   if (!w.active && !w.completed) return "Paused";
   if (st.tone === "checking") return "Checking";
   if (w.source === "district") return st.tone === "open" ? "Opened" : "Not released";
@@ -177,9 +186,10 @@ export function Posters({
       {watches.map((w, i) => {
         const title = w.movie_name || w.movie_query;
         const poster = w.movie_id ? posters[`${w.source}|${w.city_code}`]?.[w.movie_id] : undefined;
-        const st: Status = w.active || w.completed || w.source === "district" ? watchStatus(w) : { text: "Paused", tone: "wait" };
+        const st: Status =
+          w.active || w.completed || w.expired || w.source === "district" ? watchStatus(w) : { text: "Paused", tone: "wait" };
         return (
-          <article key={w.id} className={`poster-card ${w.active || w.completed ? "" : "paused"}`}>
+          <article key={w.id} className={`poster-card ${w.active || w.completed || w.expired ? "" : "paused"}`}>
             <div
               className={`poster ${POSTERS[i % POSTERS.length]}${poster ? " has-image" : ""}`}
               style={
@@ -260,10 +270,16 @@ export function Posters({
                 </div>
               )}
             </dl>
-            <p className="poster-meta">Checked {fmtAgo(w.last_polled_at)}</p>
+            <p className="poster-meta">
+              {w.completed
+                ? `Tickets opened ${fmtAgo(w.last_polled_at)}`
+                : w.expired
+                  ? `Last checked ${fmtAgo(w.last_polled_at)}`
+                  : `Checked ${fmtAgo(w.last_polled_at)}`}
+            </p>
             {w.last_error && st.tone === "error" && <p className="error small">{w.last_error}</p>}
             <div className="text-actions">
-              {!w.completed && <button
+              {!w.completed && !w.expired && <button
                 disabled={busy === w.id}
                 onClick={() =>
                   run(w.id, async () => {
@@ -274,9 +290,12 @@ export function Posters({
               >
                 {busy === w.id ? "Checking…" : "Check now"}
               </button>}
-              <button onClick={() => run(w.id, () => api.updateWatch(w.id, { active: !w.active }))}>
-                {w.completed ? "Watch again" : w.active ? "Pause" : "Resume"}
-              </button>
+              {/* A passed date can't be watched again; add a new watch with a later date instead. */}
+              {!w.expired && !(w.completed && datePassed(w)) && (
+                <button onClick={() => run(w.id, () => api.updateWatch(w.id, { active: !w.active }))}>
+                  {w.completed ? "Watch again" : w.active ? "Pause" : "Resume"}
+                </button>
+              )}
               <button
                 onClick={() => {
                   if (confirm(`Stop watching ${title}?`))

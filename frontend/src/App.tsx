@@ -173,14 +173,20 @@ function Home({
     onSignedOut();
   };
 
-  const open = watches.filter((w) => (w.completed || w.active) && bookingsConfirmed(w)).length;
+  // Watches whose tickets opened (monitoring finished) live in History; the rest are current.
+  const finished = watches.filter((w) => w.completed || w.expired);
+  const current = watches.filter((w) => !w.completed && !w.expired);
+  const open = current.filter((w) => w.active && bookingsConfirmed(w)).length;
+  const updateWatch = (w: Watch) => setWatches((prev) => prev.map((x) => (x.id === w.id ? w : x)));
+  const removeWatch = (id: number) => setWatches((prev) => prev.filter((x) => x.id !== id));
   const freshCount = events.filter((e) => fresh.has(e.id)).length;
   const emailOff = settings && !settings.email_configured;
   const failedEmails = notifications.filter((n) => n.kind !== "test").slice(0, 5).filter((n) => n.status === "failed").length;
   const first = user.name.split(" ")[0];
 
   const tabs: { id: View; label: string; badge?: number | string }[] = [
-    { id: "watches", label: "Watches", badge: watches.length || undefined },
+    { id: "watches", label: "Watches", badge: current.length || undefined },
+    { id: "history", label: "History", badge: finished.length || undefined },
     { id: "shows", label: "New shows", badge: freshCount || undefined },
     { id: "seats", label: "Seat alerts", badge: user.premium ? seatWatches.filter((w) => w.active).length || undefined : "Premium" },
     { id: "theatres", label: "Theatres" },
@@ -275,29 +281,51 @@ function Home({
             </div>
             <div className="section-bar">
               <p>
-                {watches.length === 0
-                  ? "Nothing watched yet."
-                  : `${watches.length} watch${watches.length === 1 ? "" : "es"}` +
+                {current.length === 0
+                  ? finished.length
+                    ? "No active watches. Ones whose tickets opened are in History."
+                    : "Nothing watched yet."
+                  : `${current.length} watch${current.length === 1 ? "" : "es"}` +
                     (open ? `, ${open} open now` : ", none open yet") +
-                    ". Monitoring stops when matching bookings open."}
+                    ". When tickets open or the date passes, a watch moves to History."}
               </p>
               <button className="btn-black" onClick={openAdd}>
                 Add a watch
               </button>
             </div>
-            {watches.length === 0 ? (
+            {current.length === 0 ? (
               <div className="empty-state">
-                <p>Pick a movie, your city and the theatre or format you want. We'll email you the moment it opens.</p>
+                <p>Pick a movie, your city and the theatre you want. We'll email you the moment tickets open.</p>
                 <button className="btn-black" onClick={openAdd}>
-                  Add your first watch
+                  {finished.length ? "Add a watch" : "Add your first watch"}
                 </button>
               </div>
             ) : (
-              <Posters
-                watches={watches}
-                onChange={(w) => setWatches((prev) => prev.map((x) => (x.id === w.id ? w : x)))}
-                onDelete={(id) => setWatches((prev) => prev.filter((x) => x.id !== id))}
-              />
+              <Posters watches={current} onChange={updateWatch} onDelete={removeWatch} />
+            )}
+          </section>
+        )}
+
+        {view === "history" && (
+          <section>
+            <div className="view-head">
+              <div>
+                <h1 className="view-title">Your <em>history</em></h1>
+                <p className="view-sub">
+                  Every finished watch, newest first: tickets opened, or the date passed without them opening.
+                  Watch again follows the same show once more.
+                </p>
+              </div>
+            </div>
+            {finished.length === 0 ? (
+              <div className="empty-state">
+                <p>Nothing here yet. When tickets open for one of your watches, or its date passes, it moves here.</p>
+                <button className="btn-black" onClick={() => go("watches")}>
+                  See your watches
+                </button>
+              </div>
+            ) : (
+              <Posters watches={finished} onChange={updateWatch} onDelete={removeWatch} />
             )}
           </section>
         )}
@@ -418,8 +446,8 @@ function Home({
   );
 }
 
-type View = "watches" | "shows" | "seats" | "theatres" | "alerts";
-const VIEWS: View[] = ["watches", "shows", "seats", "theatres", "alerts"];
+type View = "watches" | "history" | "shows" | "seats" | "theatres" | "alerts";
+const VIEWS: View[] = ["watches", "history", "shows", "seats", "theatres", "alerts"];
 function viewFromHash(): View {
   const h = window.location.hash.replace("#", "") as View;
   return VIEWS.includes(h) ? h : "watches";

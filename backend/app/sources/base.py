@@ -103,6 +103,9 @@ class ShowSnapshot:
     # Every screen seen at a theatre page read during this fetch (all movies), as
     # {theatre id: (theatre name, [{"name": "AUDI 5", "formats": [...]}])}. Stored by the poller.
     venue_screens: Optional[dict[str, tuple[str, list[dict]]]] = None
+    # True when the snapshot holds every movie at the watched theatres (one shared check for
+    # all movies there); each watch narrows it to its own movie with adapter.narrow_snapshot.
+    all_movies: bool = False
 
 
 @dataclass

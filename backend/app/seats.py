@@ -236,12 +236,40 @@ class SeatChecker:
             subj.attach(SeatObserver(w.id))
         return list(by_show.values())
 
-    async def run(self) -> int:
-        """Scheduled job: check every followed show once."""
+    def covered_by_ticket_checks(self) -> set[tuple[str, str, date]]:
+        """(site, theatre, date) already checked by a ticket watch's theatre + date check. Those
+        notify their seat alerts themselves, so the seat timer leaves them alone."""
+        from .models import Watch
+        from .scheduler import spec_for, subject_key, theatre_day_of
+        covered: set[tuple[str, str, date]] = set()
+        with Session(db.engine) as s:
+            for w in s.exec(select(Watch).where(Watch.active == True)).all():  # noqa: E712
+                td = theatre_day_of(subject_key(w.source, spec_for(w)))
+                if td:
+                    covered |= {(w.source, v, td[0]) for v in td[1]}
+        return covered
+
+    async def check_for(self, source: str, venue_id: str, day: date) -> int:
+        """Check the seat alerts for shows at one theatre on one date (called by the theatre +
+        date check that just read that page)."""
         if not settings.enable_seat_alerts:
             return 0
         n = 0
         for subj in self.subjects():
+            if (subj.source, subj.venue_id, subj.show_date) == (source, venue_id, day):
+                await self.check(subj)
+                n += 1
+        return n
+
+    async def run(self) -> int:
+        """Scheduled job: check every followed show that no ticket watch's check covers."""
+        if not settings.enable_seat_alerts:
+            return 0
+        covered = self.covered_by_ticket_checks()
+        n = 0
+        for subj in self.subjects():
+            if (subj.source, subj.venue_id, subj.show_date) in covered:
+                continue
             try:
                 await self.check(subj)
                 n += 1
@@ -251,7 +279,7 @@ class SeatChecker:
 
     async def check(self, subj: SeatSubject, force_map: bool = False) -> None:
         from .notify.email import render_seat_release
-        from .notify.service import send_and_log
+        from .notify.service import Mail, send_many
 
         adapter = get_adapter(subj.source)
         if adapter is None or not hasattr(adapter, "cinema_sessions"):
@@ -307,10 +335,9 @@ class SeatChecker:
             s.commit()
             emails = subj.notify(s, map_rows if map_rows is not None else snap.seat_rows, released)
 
-        for mail in emails:
-            if mail["to"]:
-                await send_and_log("seat_release", render_seat_release(mail["watch"], mail["rows"], [mail["to"]]),
-                                   user_id=mail["user_id"])
+        # Every follower's email at the same time (capped), not one after another.
+        await send_many([Mail("seat_release", render_seat_release(m["watch"], m["rows"], [m["to"]]),
+                              user_id=m["user_id"]) for m in emails if m["to"]])
 
     def _mark(self, subj: SeatSubject, error: Optional[str] = None) -> None:
         with Session(db.engine) as s:

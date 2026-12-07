@@ -22,6 +22,7 @@ import httpx
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from typing import Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
@@ -35,7 +36,7 @@ from .diff import PreviousSnapshot, bookings_confirmed, detect
 from .models import ShowEvent, Snapshot, SourceHealth, User, Watch
 from .notify.bus import bus
 from .notify.email import render_degraded, render_digest
-from .notify.service import send_and_log
+from .notify.service import Mail, send_many
 from .sources import get_adapter
 from .sources.base import Show, ShowSnapshot, SourceError, WatchSpec, default_fetch_key
 from .theatres import record_screens
@@ -56,6 +57,7 @@ class PollResult:
     show_count: int = 0
     baseline: bool = False
     new_events: list[ShowEvent] = field(default_factory=list)
+    mail: Optional[Mail] = None  # this watch's alert email, sent with everyone else's at once
 
 
 def spec_for(w: Watch) -> WatchSpec:
@@ -75,8 +77,19 @@ def watch_completed(w: Watch) -> bool:
     return not w.active and bookings_confirmed(spec_for(w), w.last_movie_status)
 
 
+def date_passed(w: Watch, today: date | None = None) -> bool:
+    """The watch's last date is over (IST). Watches without a date never pass."""
+    last = w.date_to or w.date_from
+    return bool(last and last < (today or now_ist().date()))
+
+
+def watch_expired(w: Watch) -> bool:
+    """Stopped because its date passed without tickets opening."""
+    return not w.active and not watch_completed(w) and date_passed(w)
+
+
 def _watch_json(w: Watch) -> dict:
-    return {**w.model_dump(mode="json"), "completed": watch_completed(w)}
+    return {**w.model_dump(mode="json"), "completed": watch_completed(w), "expired": watch_expired(w)}
 
 
 def _health(s: Session, source: str) -> SourceHealth:
@@ -130,6 +143,28 @@ class WatchObserver:
 
 
 @dataclass
+class SeatFollowers:
+    """Observer: the premium seat alerts for shows at one theatre on one date. A theatre +
+    date check notifies it right after the ticket watches, and the seat alerts read the page
+    that check just fetched (from the 10-second cache), so they cost no request of their own."""
+
+    venue_id: str
+    day: date
+
+    async def update(self, poller: "Poller", source: str, snap: ShowSnapshot) -> None:
+        from .seats import seat_checker
+        await seat_checker.check_for(source, self.venue_id, self.day)
+
+
+def theatre_day_of(key: tuple) -> Optional[tuple[date, tuple[str, ...]]]:
+    """(date, theatres) if `key` is a shared theatre + date check, else None."""
+    inner = key[1] if len(key) > 1 else ()
+    if isinstance(inner, tuple) and len(inner) == 4 and inner[1] == "theatre-day":
+        return inner[2], inner[3]
+    return None
+
+
+@dataclass
 class ShowSubject:
     """Subject: one fetch target. Fetches once, then notifies every attached observer.
 
@@ -138,6 +173,7 @@ class ShowSubject:
     source: str
     key: tuple
     observers: dict[int, WatchObserver] = field(default_factory=dict)
+    seat_followers: list[SeatFollowers] = field(default_factory=list)
 
     def attach(self, obs: WatchObserver) -> None:
         self.observers[obs.watch_id] = obs
@@ -161,6 +197,15 @@ class ShowSubject:
                     log.exception("saving check for watch %s failed", wid)
                     results[wid] = poller._mark_watch(wid, PollResult(
                         wid, ok=False, error=f"Couldn't save this check: {e.__class__.__name__}"))
+        # Everyone's alert email at the same time (capped), not one after another.
+        await send_many([r.mail for r in results.values() if r.mail])
+        for r in results.values():
+            r.mail = None
+        for followers in self.seat_followers:
+            try:
+                await followers.update(poller, self.source, snap)
+            except Exception:  # noqa: BLE001 - seat alerts must never break ticket checks
+                log.exception("seat alerts for %s on %s failed", followers.venue_id, followers.day)
         return results
 
 
@@ -189,6 +234,10 @@ class Poller:
                                                                          jitter=3, timezone=IST),
                                        id="seat-alerts", coalesce=True, max_instances=1,
                                        next_run_time=datetime.now(IST) + timedelta(seconds=10))
+            # Watches whose date has passed stop (and move to History). At start and every 30 min.
+            self.scheduler.add_job(self.expire_watches, IntervalTrigger(minutes=30, timezone=IST),
+                                   id="expire-watches", coalesce=True, max_instances=1,
+                                   next_run_time=datetime.now(IST) + timedelta(seconds=5))
             # City, movie and theatre lists for the watch form live in the database; any
             # list older than 12 hours is re-downloaded. Checked every 30 minutes.
             self.scheduler.add_job(self.refresh_lists, IntervalTrigger(minutes=30, timezone=IST),
@@ -209,6 +258,25 @@ class Poller:
         except httpx.HTTPError as e:
             log.warning("keep-alive ping to %s failed: %s", url, e)
             return False
+
+    def expire_watches(self) -> int:
+        """Stop active watches the day after their date: tickets never opened for it, and
+        checking a day that's over only wastes requests. Returns how many were stopped."""
+        today = now_ist().date()
+        with Session(db.engine) as s:
+            due = [w for w in s.exec(select(Watch).where(Watch.active == True)).all()  # noqa: E712
+                   if date_passed(w, today)]
+            for w in due:
+                w.active = False
+                s.add(w)
+            s.commit()
+            payloads = [(w.user_id, _watch_json(w)) for w in due]
+        if due:
+            log.info("stopped %s watches whose date passed", len(due))
+            self.sync_jobs()
+        for user_id, data in payloads:
+            bus.publish("watch", data, user_id=user_id)
+        return len(due)
 
     async def refresh_lists(self) -> int:
         """Re-download stored city / movie / theatre lists older than 12 hours."""
@@ -307,6 +375,16 @@ class Poller:
                 owner = s.get(User, w.user_id)
                 subject.attach(WatchObserver(w.id, spec, w.user_id, owner.email if owner else None,
                                              w.city_name, force=w.id in forced))
+        # Seat alerts at the same theatre on the same date observe this check too.
+        day_and_venues = theatre_day_of(key)
+        if day_and_venues and settings.enable_seat_alerts:
+            day, venues = day_and_venues
+            from .models import SeatWatch
+            with Session(db.engine) as s:
+                followed = {w.venue_id for w in s.exec(select(SeatWatch).where(
+                    SeatWatch.source == source, SeatWatch.active == True,  # noqa: E712
+                    col(SeatWatch.venue_id).in_(list(venues)))).all() if w.show_datetime.date() == day}
+            subject.seat_followers = [SeatFollowers(v, day) for v in sorted(followed)]
         return subject
 
     def _backing_off(self, source: str) -> datetime | None:
@@ -363,6 +441,9 @@ class Poller:
         """One observer's reaction to a fetched snapshot: its own filters, status, alerts."""
         watch_id, spec, force = obs.watch_id, obs.spec, obs.force
         user_id, owner_email, city_name = obs.user_id, obs.owner_email, obs.city_name
+        if snap.all_movies:
+            # A shared theatre + date check holds every movie there; keep only this watch's.
+            snap = get_adapter(source).narrow_snapshot(snap, spec)
         result = PollResult(watch_id, ok=True, movie_status=snap.movie_status)
 
         with Session(db.engine, expire_on_commit=False) as s:
@@ -473,9 +554,10 @@ class Poller:
             bus.publish("show_event", ev.model_dump(mode="json"), user_id=user_id)
         bus.publish("watch", watch_json, user_id=user_id)
         if result.new_events and owner_email:
-            await send_and_log("digest", render_digest(result.new_events, [owner_email], city_name,
+            # Sent by ShowSubject.notify together with the other followers' emails.
+            result.mail = Mail("digest", render_digest(result.new_events, [owner_email], city_name,
                                                        already=result.baseline),
-                               [e.id for e in result.new_events], user_id=user_id)
+                               [e.id for e in result.new_events], user_id)
         return result
 
     def _mark_watch(self, watch_id: int, result: PollResult) -> PollResult:
@@ -532,13 +614,12 @@ class Poller:
                     .where(Watch.source == source, Watch.active == True)  # noqa: E712
                 ).all()
             people = dict(rows)
-            for uid, addr in people.items():
-                await send_and_log("degraded", render_degraded(source, str(err), max(1, delay // 60),
-                                                               [addr]), user_id=uid)
+            mails = [Mail("degraded", render_degraded(source, str(err), max(1, delay // 60), [addr]), user_id=uid)
+                     for uid, addr in people.items()]
             admin = settings.alert_email_to.strip()
             if admin and admin.lower() not in {a.lower() for a in people.values()}:
-                await send_and_log("degraded", render_degraded(source, str(err), max(1, delay // 60),
-                                                               [admin]))
+                mails.append(Mail("degraded", render_degraded(source, str(err), max(1, delay // 60), [admin])))
+            await send_many(mails)
 
 
 poller = Poller()

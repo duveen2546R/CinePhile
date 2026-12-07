@@ -118,6 +118,8 @@ def test_district_key_ignores_per_watch_filters():
     assert d.fetch_key(WatchSpec(**{**base, "date_from": date(2026, 12, 17),
                                     "date_to": date(2026, 12, 17)})) != english
     assert d.fetch_key(WatchSpec(**{**base, "venue_ids": ["1020778"]})) != english
+    # A different movie at the same theatre on the same date shares the check too.
+    assert d.fetch_key(WatchSpec(**{**base, "movie_id": "MV176276", "movie_query": "Ramayana"})) == english
     assert d.fetch_key(WatchSpec(**{**base, "venue_ids": ["2", "1"]})) == \
         d.fetch_key(WatchSpec(**{**base, "venue_ids": ["1", "2"]}))   # order doesn't matter
     assert subject_job_id(("district", english)) == subject_job_id(("district", tamil))
@@ -136,26 +138,32 @@ async def test_two_district_users_same_movie_date_theatre_share_requests(fake, s
             return httpx.Response(200, text=movie_page([], []))
         if req.url.path == "/movies/cinema-CD333":
             return httpx.Response(200, text=dated_cinema_page(
-                333, ["2026-12-20"], DAY_SESSIONS, {"207332": "Dune: Part Three"}))
+                333, ["2026-12-20"], DAY_SESSIONS, {"207332": "Dune: Part Three", "176276": "Ramayana"}))
         return httpx.Response(404)
 
     district = DistrictAdapter(min_interval=0, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     set_adapters({"district": district, "fake": fake})
     body = {"source": "district", "city_code": "chennai", "movie_query": "Dune: Part Three",
             "movie_id": "MV207332", "venue_ids": ["333"], "date_from": "2026-12-20"}
-    asha, ravi = _user("Asha", "asha@example.com"), _user("Ravi", "ravi@example.com")
+    asha, ravi, mira = (_user("Asha", "asha@example.com"), _user("Ravi", "ravi@example.com"),
+                        _user("Mira", "mira@example.com"))
     try:
         a = asha.post("/api/watches", json={**body, "language": "English", "screens": ["333:AUDI 5"]}).json()
         r = ravi.post("/api/watches", json={**body, "language": "Hindi"}).json()
+        m = mira.post("/api/watches", json={**body, "movie_id": "MV176276", "movie_query": "Ramayana"}).json()
         results = await Poller().poll_watch(a["id"])
         assert results.ok
-        assert len(seen) == 2          # one movie page + one theatre page, for both people
+        # One theatre page answers all three watches, even Mira's different movie.
+        assert seen == ["https://www.district.in/movies/cinema-CD333?fromdate=2026-12-20"]
         with Session(db.engine) as s:
             assert s.get(Watch, a["id"]).last_movie_status == "bookable"     # English, AUDI 5: open
             assert s.get(Watch, r["id"]).last_movie_status == "open_at_theatre"  # no Hindi show yet
+            ramayana = s.get(Watch, m["id"])
+            assert ramayana.last_movie_status == "bookable" and ramayana.movie_name in (None, "Ramayana")
+            assert s.get(Watch, a["id"]).last_show_count == 1                    # only Dune's AUDI 5 show
             opened = s.exec(select(ShowEvent).where(ShowEvent.kind == "booking_opened")).all()
             assert opened and all(e.venue_id == "333" and e.venue_name == "Big Screens, Chennai" for e in opened)
     finally:
-        for c in (asha, ravi):
+        for c in (asha, ravi, mira):
             c.__exit__(None, None, None)
         await district.aclose()

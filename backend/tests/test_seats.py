@@ -231,3 +231,76 @@ def test_cancelled_show_stops_the_alert(district, sender):
         assert c.delete(f"/api/seat-watches/{w['id']}").status_code == 204
     finally:
         c.__exit__(None, None, None)
+
+
+async def test_ticket_watches_and_seat_alerts_share_one_theatre_page(sender):
+    """One theatre + date check feeds both the ticket watch and the seat alert observing it."""
+    import json as _json
+    import httpx
+    from app.models import Watch
+    from app.scheduler import Poller
+    from app.sources.district import DistrictAdapter
+
+    when = (now_ist() + timedelta(days=2)).replace(hour=20, minute=0, second=0, microsecond=0)
+    day = when.date()
+    session = {"sid": "42236", "cid": 1022274, "pid": 1707, "mid": "OBDX1Z", "fid": "kd", "contentId": 168832,
+               "showTimeLocal": when.strftime("%Y-%m-%dT%H:%M:%S"), "scrnFmt": "2D", "lang": "Tamil",
+               "audi": "AUDI 8", "encSessionId": "enc", "avail": 10, "total": 501,
+               "areas": [{"code": "EL", "label": "ELITE", "sAvail": 10, "sTotal": 449, "price": 183.8}]}
+    state = {"1022274": {"meta": {"cinema": {"name": "PVR Palazzo"}, "groupedMovies": [{"contentId": 168832, "name": "Train"}]},
+                         "data": {"sessionDates": [day.isoformat()]}, "arrangedSessions": [{"sessions": [session]}]}}
+    page = ('<script id="__NEXT_DATA__" type="application/json">'
+            + _json.dumps({"props": {"pageProps": {"data": {"serverState": state}}}}) + "</script>")
+    layout = {"seatLayout": {"colAreas": {"objArea": [{"AreaCode": "EL", "AreaDesc": "ELITE", "objRow": [
+        {"PhyRowId": "A", "objSeat": [{"SeatStatus": "1"}] * 32}]}]}}}
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(f"{req.method} {req.url.path}")
+        if req.url.path == "/movies/cinema-CD1022274":
+            return httpx.Response(200, text=page)
+        if req.url.path.endswith("/select-seat"):
+            return httpx.Response(200, json=layout)
+        return httpx.Response(404)
+
+    district = DistrictAdapter(min_interval=0, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    set_adapters({"district": district})
+    try:
+        with Session(db.engine) as s:
+            u = User(email="both@example.com", name="Both", password_hash="x", premium=True)
+            s.add(u)
+            s.commit()
+            s.refresh(u)
+            # Hindi isn't listed yet, so this ticket watch keeps running (and keeps covering the theatre).
+            t = Watch(user_id=u.id, source="district", city_code="chennai", movie_id="MV168832", movie_query="Train",
+                      movie_name="Train", venue_ids=["1022274"], date_from=day, date_to=day, language="Hindi")
+            seat = SeatWatch(user_id=u.id, city_code="chennai", movie_id="MV168832", movie_name="Train",
+                             venue_id="1022274", venue_name="PVR Palazzo", session_id="42236", show_datetime=when,
+                             format="2D")
+            s.add(t)
+            s.add(seat)
+            s.commit()
+            tid, sid = t.id, seat.id
+
+        assert (await Poller().poll_watch(tid)).ok
+        pages = [x for x in seen if x == "GET /movies/cinema-CD1022274"]
+        assert len(pages) == 1                                   # one theatre page for both kinds
+        with Session(db.engine) as s:
+            sw = s.get(SeatWatch, sid)
+            assert sw.last_checked_at is not None                # the seat alert was told too
+            assert [r["row"] for r in sw.held_rows] == ["A"]
+
+        before = list(seen)
+        assert await SeatChecker().run() == 0                    # covered by the ticket check: skipped
+        assert seen == before
+
+        # Once no ticket watch covers that theatre and date, the seat timer checks it itself.
+        with Session(db.engine) as s:
+            t = s.get(Watch, tid)
+            t.active = False
+            s.add(t)
+            s.commit()
+        assert await SeatChecker().run() == 1
+    finally:
+        set_adapters({})
+        await district.aclose()

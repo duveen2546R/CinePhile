@@ -595,15 +595,29 @@ class DistrictAdapter:
         q = query.lower().strip()
         return [m for m in movies if not q or q in m.name.lower() or q == m.id.lower()]
 
-    def fetch_key(self, spec: WatchSpec) -> tuple:
-        """What fetch_shows reads: city, movie, date and theatres. Language, screens and
-        formats are applied afterwards per watch, so they don't split a shared check."""
+    @staticmethod
+    def _theatre_day(spec: WatchSpec) -> bool:
+        """A watch for one date at chosen theatres: the theatre's dated page answers it alone."""
+        return bool(spec.venue_ids and spec.date_from and spec.date_to in (None, spec.date_from))
+
+    @staticmethod
+    def _movie_id(spec: WatchSpec) -> Optional[str]:
         m = re.search(r"MV(\d+)", spec.movie_id or spec.movie_query or "")
-        movie = f"MV{m.group(1)}" if m else spec.movie_query.strip().lower()
+        return f"MV{m.group(1)}" if m else None
+
+    def fetch_key(self, spec: WatchSpec) -> tuple:
+        """What fetch_shows reads. A theatre + date watch reads only that theatre's page for the
+        date, which lists every movie, so all movies there share one check. Other watches read
+        the movie's page too. Language, screens and formats are applied per watch afterwards."""
+        if self._theatre_day(spec):
+            return (slugify(spec.city_code), "theatre-day", spec.date_from, tuple(sorted(spec.venue_ids)))
+        movie = self._movie_id(spec) or spec.movie_query.strip().lower()
         return (slugify(spec.city_code), movie, spec.date_from, spec.date_to,
                 tuple(sorted(spec.venue_ids)))
 
     async def fetch_shows(self, spec: WatchSpec) -> ShowSnapshot:
+        if self._theatre_day(spec) and self._movie_id(spec):
+            return await self._theatre_day_snapshot(spec)
         city = slugify(spec.city_code)
         movie_id = spec.movie_id
         m = re.search(r"MV(\d+)", spec.movie_id or spec.movie_query or "")
@@ -620,9 +634,7 @@ class DistrictAdapter:
         if status == 404:
             return ShowSnapshot(NOT_LISTED, movie_id, None, url, [])
         snap = parse_movie_page(page, movie_id=movie_id, page_url=url)
-        if spec.venue_ids and spec.date_from and (spec.date_to in (None, spec.date_from)):
-            await self._add_dated_theatre_shows(spec, snap, movie_id, url)
-        elif spec.venue_ids and snap.movie_status == BOOKABLE:
+        if spec.venue_ids and snap.movie_status == BOOKABLE:
             # District's movie page only has times for the first date. Each watched theatre's
             # own page lists every date on sale there, which shows when your date opens.
             snap.venue_open_dates, snap.venue_likely_dates = {}, {}
@@ -644,36 +656,39 @@ class DistrictAdapter:
                         snap.venue_likely_dates[vid] = likely
         return snap
 
-    async def _add_dated_theatre_shows(self, spec: WatchSpec, snap: ShowSnapshot, movie_id: str,
-                                       movie_url: str) -> None:
-        """Exact sessions of this movie at each watched theatre on the watched date, with
-        screen and language, from the theatre's dated page."""
+    async def _theatre_day_snapshot(self, spec: WatchSpec) -> ShowSnapshot:
+        """Every show of every movie at the watched theatres on the watched date: one request
+        per theatre, shared by all watches there. narrow_snapshot cuts it down per watch."""
         day = spec.date_from
-        known = {s.key(self.name) for s in snap.shows}
-        snap.venue_open_dates = {}
+        shows: list[Show] = []
+        dates_at: dict[str, list] = {}
+        screens: dict[str, tuple[str, list[dict]]] = {}
         for vid in spec.venue_ids[:MAX_THEATRE_PAGES]:
             dates, sessions = await self.cinema_day(vid, day)
+            dates_at[vid] = sorted(dates | {day})
             if sessions:
-                snap.venue_screens = snap.venue_screens or {}
-                snap.venue_screens[vid] = (sessions[0].venue_name, theatre_screens(sessions))
-            mine = [s for s in sessions if s.movie_id == movie_id and s.show_datetime.date() == day]
-            if mine:
-                snap.venue_open_dates[vid] = sorted(dates | {day})
-            for sh in mine:
-                if sh.key(self.name) in known:
-                    continue
-                known.add(sh.key(self.name))
-                snap.shows.append(replace(sh, movie_name=snap.movie_name or sh.movie_name))
-        # Shows from the movie page carry no screen; prefer the theatre page's copy.
-        by_key = {}
-        for sh in snap.shows:
-            k = sh.key(self.name)
-            if k not in by_key or (sh.screen and not by_key[k].screen):
-                by_key[k] = sh
-        snap.shows = list(by_key.values())
-        if any(s.show_datetime.date() == day for s in snap.shows):
-            snap.movie_status = BOOKABLE
-            snap.open_dates = sorted(set(snap.open_dates) | {day})
+                screens[vid] = (sessions[0].venue_name, theatre_screens(sessions))
+            shows += [sh for sh in sessions if sh.show_datetime.date() == day]
+        return ShowSnapshot(BOOKABLE, shows=shows, venue_open_dates=dates_at,
+                            venue_screens=screens or None, all_movies=True)
+
+    def narrow_snapshot(self, snap: ShowSnapshot, spec: WatchSpec) -> ShowSnapshot:
+        """One watch's view of a shared theatre + date snapshot: only its movie's shows."""
+        if not snap.all_movies:
+            return snap
+        movie_id = self._movie_id(spec) or (spec.movie_id or "")
+        city = slugify(spec.city_code)
+        slug = slugify(re.sub(r"\(.*?\)", "", spec.movie_query)) if spec.movie_query else "movie"
+        url = f"{BASE_URL}/movies/{slug}-movie-tickets-in-{city}-{movie_id}"
+        mine = [replace(sh, booking_url=url) for sh in snap.shows if sh.movie_id == movie_id]
+        at = {sh.venue_id for sh in mine}
+        name = next((sh.movie_name for sh in mine if sh.movie_name and sh.movie_name != movie_id), None)
+        return ShowSnapshot(
+            BOOKABLE if mine else COMING_SOON, movie_id, name, url, mine,
+            sorted({sh.show_datetime.date() for sh in mine}),
+            venue_open_dates={v: ds for v, ds in (snap.venue_open_dates or {}).items() if v in at},
+            venue_screens=snap.venue_screens,
+        )
 
     async def cinema_day(self, cinema_id: str, day) -> tuple[set, list[Show]]:
         """Dates on sale at a theatre and every session there on `day` (all movies)."""

@@ -6,7 +6,7 @@ from ..auth import current_user
 from ..db import get_session
 from ..models import Snapshot, User, Watch
 from ..schemas import FILTER_FIELDS, WatchCreate, WatchUpdate, district_problem
-from ..scheduler import interval_for, poller, watch_completed
+from ..scheduler import date_passed, interval_for, poller, watch_completed, watch_expired
 from ..sources import adapters
 
 router = APIRouter(prefix="/watches", tags=["watches"])
@@ -25,6 +25,7 @@ def _out(w: Watch) -> dict:
     d["next_poll_at"] = nxt.isoformat() if nxt else None
     d["interval_seconds"] = interval_for(w)
     d["completed"] = watch_completed(w)
+    d["expired"] = watch_expired(w)
     return d
 
 
@@ -73,6 +74,8 @@ def update_watch(watch_id: int, body: WatchUpdate, s: Session = Depends(get_sess
         setattr(w, k, v)
     if w.date_from and w.date_to and w.date_to < w.date_from:
         raise HTTPException(422, "date_to is before date_from")
+    if w.active and date_passed(w):
+        raise HTTPException(422, "This date has passed. Choose a later date to watch again.")
     if w.source == "district" and changes.get("active", True) is not False:
         problem = district_problem(w.movie_id, list(w.venue_ids or []), w.date_from, w.date_to,
                                    w.language, list(w.screens or []))
