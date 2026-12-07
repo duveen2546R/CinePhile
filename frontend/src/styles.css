@@ -479,3 +479,15 @@ a.show-chip:hover span { color: rgba(0, 0, 0, 0.6); }
 .show-chip em.fast { color: #f1c27a; }
 .show-chip em.sold { color: var(--danger); }
 @media (max-width: 520px) { .opening-cards { grid-template-columns: 1fr; } }
+
+/* Your openings: a short list */
+.opening-list { display: grid; border-top: 1px solid var(--line); max-width: 880px; }
+.opening-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0;
+  border-bottom: 1px solid var(--line); }
+.opening-row-main { display: grid; gap: 2px; min-width: 0; }
+.opening-row-main strong { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.opening-row-main span { font-size: 14px; color: var(--soft); }
+.opening-row-main .opening-times { color: var(--fg); font-size: 14px; }
+.history-book { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px;
+  padding-top: 12px; border-top: 1px solid var(--line); }
+.history-book .opening-times { font-size: 14px; color: var(--fg); margin: 0; }

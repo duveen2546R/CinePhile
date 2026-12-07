@@ -6,6 +6,7 @@ import {
   NotificationLog,
   setUnauthorizedHandler,
   Feed,
+  Opening,
   SeatWatch,
   ShowEvent,
   Source,
@@ -189,6 +190,10 @@ function Home({
   const finished = watches.filter((w) => w.completed || w.expired);
   const current = watches.filter((w) => !w.completed && !w.expired);
   const open = current.filter((w) => w.active && bookingsConfirmed(w)).length;
+  // History cards show their still-bookable show times (from the feed's openings).
+  const bookable = Object.fromEntries(
+    feed.mine.filter((o) => o.watch_id != null).map((o) => [o.watch_id as number, o]),
+  ) as Record<number, Opening>;
   const updateWatch = (w: Watch) => setWatches((prev) => prev.map((x) => (x.id === w.id ? w : x)));
   const removeWatch = (id: number) => setWatches((prev) => prev.filter((x) => x.id !== id));
   const freshCount = events.filter((e) => fresh.has(e.id)).length;
@@ -198,8 +203,12 @@ function Home({
 
   const tabs: { id: View; label: string; badge?: number | string }[] = [
     { id: "watches", label: "Watches", badge: current.length || undefined },
-    { id: "history", label: "History", badge: finished.length || undefined },
-    { id: "openings", label: "Openings", badge: freshCount || undefined },
+    { id: "history", label: "History", badge: freshCount || finished.length || undefined },
+    {
+      id: "openings",
+      label: "Openings",
+      badge: feed.premium ? (feed.seats?.length ?? 0) + (feed.nearby?.length ?? 0) || undefined : "Premium",
+    },
     { id: "seats", label: "Seat alerts", badge: user.premium ? seatWatches.filter((w) => w.active).length || undefined : "Premium" },
     { id: "theatres", label: "Theatres" },
     { id: "alerts", label: "Alerts", badge: emailOff || failedEmails ? "!" : undefined },
@@ -338,7 +347,7 @@ function Home({
                 </button>
               </div>
             ) : (
-              <Posters watches={finished} onChange={updateWatch} onDelete={removeWatch} />
+              <Posters watches={finished} onChange={updateWatch} onDelete={removeWatch} bookable={bookable} />
             )}
           </section>
         )}
@@ -348,11 +357,13 @@ function Home({
             <div className="view-head">
               <div>
                 <h1 className="view-title">Ticket <em>openings</em></h1>
-                <p className="view-sub">Shows you can book right now, newest first. Past shows drop off on their own.</p>
+                <p className="view-sub">
+                  Premium: seats released for shows you follow, and other movies opening at your theatres. Past shows
+                  drop off on their own.
+                </p>
               </div>
             </div>
-            <Openings mine={feed.mine} nearby={feed.nearby} seats={feed.seats} premium={feed.premium}
-              onUpgrade={() => go("seats")} />
+            <Openings nearby={feed.nearby} seats={feed.seats} premium={feed.premium} onUpgrade={() => go("seats")} />
           </section>
         )}
 

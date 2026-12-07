@@ -22,13 +22,11 @@ function ShowChip({ s, href }: { s: OpeningShow; href: string | null }) {
   );
 }
 
-function OpeningCard({ o, kind }: { o: Opening; kind: "mine" | "nearby" }) {
+function OpeningCard({ o }: { o: Opening }) {
   return (
     <article className="opening-card">
       <div className="opening-head">
-        <span className={`chip-status ${kind === "mine" ? "tone-open" : ""}`}>
-          {kind === "mine" ? "Tickets Opened" : "Just opened"}
-        </span>
+        <span className="chip-status">Just opened</span>
         <span className="muted small">Found {fmtAgo(o.found_at)}</span>
       </div>
       <h3 className="seat-movie">{o.movie_name}</h3>
@@ -84,16 +82,14 @@ function SeatReleaseCard({ r }: { r: SeatRelease }) {
   );
 }
 
-/** The Openings tab: your openings (grouped, still bookable) and, for premium, other movies
- *  that just opened at the theatres and dates you watch. */
+/** The Openings tab (premium): seats released for shows you follow, and other movies that just
+ *  opened at the theatres and dates you watch. Your own openings live on History cards. */
 export function Openings({
-  mine,
   nearby,
   seats,
   premium,
   onUpgrade,
 }: {
-  mine: Opening[];
   nearby: Opening[] | null;
   seats: SeatRelease[] | null;
   premium: boolean;
@@ -101,17 +97,6 @@ export function Openings({
 }) {
   return (
     <div className="openings">
-      <section>
-        <h2 className="sub">Your openings</h2>
-        {mine.length === 0 ? (
-          <div className="rows-empty">
-            <p>When tickets open for one of your watches, it shows up here with every show time you can still book.</p>
-          </div>
-        ) : (
-          <div className="opening-cards">{mine.map((o) => <OpeningCard key={`m${o.id}`} o={o} kind="mine" />)}</div>
-        )}
-      </section>
-
       <section>
         <h2 className="sub">
           Seats released <span className="badge premium-badge">Premium</span>
@@ -150,7 +135,7 @@ export function Openings({
           </div>
         ) : (
           <div className="opening-cards">
-            {nearby.map((o) => <OpeningCard key={`n${o.movie_id}${o.venue_name}${o.day}`} o={o} kind="nearby" />)}
+            {nearby.map((o) => <OpeningCard key={`n${o.movie_id}${o.venue_name}${o.day}`} o={o} />)}
           </div>
         )}
       </section>

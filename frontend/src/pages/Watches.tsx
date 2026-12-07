@@ -1,5 +1,5 @@
 import { FormEvent, forwardRef, useEffect, useMemo, useState } from "react";
-import { api, bookingsConfirmed, City, fmtAgo, NewWatch, Source, Venue, Watch, WatchOptions } from "../api";
+import { api, bookingsConfirmed, City, fmtAgo, NewWatch, Opening, Source, Venue, Watch, WatchOptions } from "../api";
 import { CityPicker, MoviePicker, TheatreList } from "../components/Pickers";
 import { Slab } from "../components/Type";
 
@@ -113,10 +113,13 @@ export function Posters({
   watches,
   onChange,
   onDelete,
+  bookable,
 }: {
   watches: Watch[];
   onChange: (w: Watch) => void;
   onDelete: (id: number) => void;
+  /** History: show times still bookable per watch id (tickets opened, date not passed). */
+  bookable?: Record<number, Opening>;
 }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [, tick] = useState(0);
@@ -272,7 +275,24 @@ export function Posters({
                   : `Checked ${fmtAgo(w.last_polled_at)}`}
             </p>
             {w.last_error && st.tone === "error" && <p className="error small">{w.last_error}</p>}
-            {/* Finished watches (History) are a record only: no actions. */}
+            {/* History: while the date hasn't passed, the show times you can still book. */}
+            {w.completed && bookable?.[w.id] && (
+              <div className="history-book">
+                {bookable[w.id].shows.length > 0 && (
+                  <p className="opening-times">
+                    {bookable[w.id].shows
+                      .map((s) => new Date(s.time).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }))
+                      .join("  ·  ")}
+                  </p>
+                )}
+                {bookable[w.id].booking_url && (
+                  <a className="btn-black small" href={bookable[w.id].booking_url!} target="_blank" rel="noreferrer">
+                    Book
+                  </a>
+                )}
+              </div>
+            )}
+            {/* Finished watches (History) are otherwise a record only: no other actions. */}
             {!w.completed && !w.expired && (
               <div className="text-actions">
                 <button
