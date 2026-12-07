@@ -42,7 +42,8 @@ export async function payWithRazorpay(order: {
       name: "Cinephile",
       description: order.description,
       prefill: { name: order.name, email: order.email },
-      theme: { color: "#000000" },
+      // The page stays visible, dimmed, behind the payment window (see .razorpay-backdrop in styles.css).
+      theme: { color: "#000000", backdrop_color: "rgba(0, 0, 0, 0.55)" },
       handler: (r: RazorpayResponse) => resolve(r),
       modal: { ondismiss: () => resolve(null) },
     });

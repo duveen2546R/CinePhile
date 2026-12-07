@@ -25,6 +25,18 @@ from ..payments import (
 from ..timeutil import now_ist
 
 log = logging.getLogger("cinephile.payments")
+
+UNAVAILABLE = "Payments are temporarily unavailable. Please try again in a little while; you haven't been charged."
+
+
+def _payment_failed(e: PaymentError) -> HTTPException:
+    """Razorpay's own error goes to the server log; visitors get a plain message. 401/403 means
+    the server's Razorpay keys are wrong (check RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET)."""
+    if e.status in (401, 403):
+        log.error("Razorpay rejected our API keys (HTTP %s). Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.", e.status)
+    else:
+        log.error("Razorpay call failed: %s", e)
+    return HTTPException(503, UNAVAILABLE)
 router = APIRouter(prefix="/premium", tags=["premium"])
 
 
@@ -54,7 +66,7 @@ async def create_order(s: Session = Depends(get_session), user: User = Depends(c
             amount, receipt=f"u{user.id}-{int(now_ist().timestamp())}",
             notes={"user_id": str(user.id), "product": "cinephile_premium", "days": str(settings.premium_days)})
     except PaymentError as e:
-        raise HTTPException(502, str(e))
+        raise _payment_failed(e)
     if (order.get("amount") != amount or order.get("currency") != "INR"
             or not str(order.get("id", "")).startswith("order_")):
         raise HTTPException(502, "Razorpay returned an unexpected order.")
@@ -94,7 +106,9 @@ async def verify(body: VerifyBody, s: Session = Depends(get_session), user: User
             # Authorised isn't paid: take the money now, or Razorpay would refund it later.
             pay = await get_razorpay().capture(body.razorpay_payment_id, order.amount, order.currency)
     except PaymentError as e:
-        raise HTTPException(502, str(e))
+        log.error("Couldn't confirm payment %s for order %s: %s", body.razorpay_payment_id, order.order_id, e)
+        raise HTTPException(503, "We couldn't confirm your payment with Razorpay just now. If you were charged, "
+                                 "premium switches on automatically; otherwise please try again shortly.")
     if pay.get("status") != "captured":
         raise HTTPException(400, "The payment isn't complete yet. If you were charged, premium switches on "
                                  "automatically within a few minutes.")

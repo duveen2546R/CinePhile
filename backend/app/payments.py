@@ -32,7 +32,11 @@ API = "https://api.razorpay.com/v1"
 
 
 class PaymentError(Exception):
-    pass
+    """A Razorpay call failed. `status` is Razorpay's HTTP status (None: couldn't reach it)."""
+
+    def __init__(self, message: str, status: Optional[int] = None):
+        super().__init__(message)
+        self.status = status
 
 
 def configured() -> bool:
@@ -80,7 +84,7 @@ class Razorpay:
                 why = r.json().get("error", {}).get("description") or r.text[:200]
             except ValueError:
                 why = r.text[:200]
-            raise PaymentError(f"Razorpay said no ({r.status_code}): {why}")
+            raise PaymentError(f"Razorpay said no ({r.status_code}): {why}", status=r.status_code)
         return r.json()
 
     async def create_order(self, amount: int, receipt: str, notes: dict) -> dict:

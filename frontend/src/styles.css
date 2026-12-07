@@ -432,3 +432,11 @@ select option { background: var(--surface); color: var(--fg); }
 .show-pick.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 .show-pick.on span, .show-pick.on small { color: rgba(0, 0, 0, 0.6); }
 .premium-points { display: grid; gap: 6px; margin: 4px 0 6px; padding-left: 18px; list-style: disc; color: var(--soft); }
+
+/* Razorpay's checkout is a light page inside a frame. Because the site is color-scheme: dark,
+   browsers would paint that frame's whole background opaque white (to keep its text readable),
+   hiding our black backdrop. Telling the browser the frame is light keeps it transparent. */
+.razorpay-container, .razorpay-checkout-frame { color-scheme: light; }
+/* See-through backdrop: the Seat alerts page stays visible, dimmed and softly blurred. */
+.razorpay-backdrop { background: rgba(0, 0, 0, 0.55) !important; backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px); }

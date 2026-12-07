@@ -205,3 +205,18 @@ def test_expired_premium_stops_seat_alerts(fake, sender):
         assert not w["active"] and w["status"] == "stopped" and "Premium ended" in w["last_error"]
     finally:
         c.__exit__(None, None, None)
+
+
+def test_wrong_keys_show_a_plain_message_not_razorpays_error(fake, sender, monkeypatch):
+    monkeypatch.setattr(settings, "razorpay_key_id", KEY_ID)
+    monkeypatch.setattr(settings, "razorpay_key_secret", "wrong")
+    set_razorpay(Razorpay(httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda req: httpx.Response(401, json={"error": {"description": "Authentication failed"}})))))
+    c = client()
+    try:
+        r = c.post("/api/premium/order")
+        assert r.status_code == 503
+        assert "temporarily unavailable" in r.json()["detail"] and "Authentication" not in r.json()["detail"]
+    finally:
+        c.__exit__(None, None, None)
+        set_razorpay(Razorpay())
