@@ -52,12 +52,17 @@ def _save(s: Session, source: str, kind: str, key: str, items: list[dict]) -> So
     return row
 
 
+def _outdated(kind: str, items: list[dict]) -> bool:
+    """Lists saved before a field was added (movie posters) are downloaded again once."""
+    return kind == "movies" and bool(items) and "poster" not in items[0]
+
+
 async def get_list(s: Session, adapter, source: str, kind: str, key: str = "",
                    refresh: bool = False) -> SourceList:
     """The stored list, or a live download saved for next time. With refresh=True the list
     is downloaded live; if that fails, the stored copy is returned instead of an error."""
     row = s.get(SourceList, (source, kind, key))
-    if row is not None and not refresh:
+    if row is not None and not refresh and not _outdated(kind, row.items):
         return row
     try:
         items = await download(adapter, kind, key)

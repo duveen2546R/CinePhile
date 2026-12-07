@@ -73,6 +73,8 @@ export type Movie = {
   languages?: string[];
   release_date?: string | null;
   censor?: string | null;
+  /** Portrait poster image from the ticketing site, if it has one. */
+  poster?: string | null;
 };
 export type MovieList = { updated_at: string; movies: Movie[] };
 export type Venue = { id: string; name: string; details?: string | null; url?: string | null };

@@ -158,9 +158,11 @@ def parse_movie_rails(page: str, status: str) -> list[Movie]:
             except (TypeError, ValueError, OverflowError, OSError):
                 pass
             langs = tuple(l for l in (md.get("languages") or []) if isinstance(l, str))
+            poster = md.get("image")
             out.setdefault(key, Movie(id=key, name=md["name"].strip(), status=status, languages=langs,
                                       url=md.get("web_url"), release_date=released,
-                                      censor=md.get("censor") or None))
+                                      censor=md.get("censor") or None,
+                                      poster=poster if isinstance(poster, str) and poster.startswith("https://") else None))
     return list(out.values())
 
 

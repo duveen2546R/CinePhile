@@ -85,3 +85,18 @@ def test_a_failed_refresh_keeps_the_stored_list(fake, sender, monkeypatch):
         assert c.get("/api/sources/fake/movie-list?city=PUNE").status_code == 502   # nothing stored
     finally:
         c.__exit__(None, None, None)
+
+
+def test_movie_lists_saved_before_posters_are_downloaded_again(fake, sender):
+    with Session(db.engine) as s:
+        s.add(SourceList(source="fake", kind="movies", key="MUMBAI",
+                         items=[{"id": "OLD", "name": "Old format", "status": "bookable"}]))
+        s.commit()
+    c = _client()
+    try:
+        movies = c.get("/api/sources/fake/movie-list?city=MUMBAI").json()["movies"]
+        assert movies and all("poster" in m for m in movies) and "OLD" not in [m["id"] for m in movies]
+        again = c.get("/api/sources/fake/movie-list?city=MUMBAI").json()["movies"]
+        assert again == movies   # now stored in the new format: served from the database
+    finally:
+        c.__exit__(None, None, None)

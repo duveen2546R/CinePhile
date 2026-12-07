@@ -154,7 +154,8 @@ async def test_refusal_is_reported_as_blocked():
 
 def rails_page(rail_title, movies):
     items = [{"ItemDetails": {"MovieData": {"name": n, "web_url": f"https://www.district.in/movies/x-movie-tickets-MV{i}",
-                                            "languages": langs, "release_date": str(ts), "censor": "UA"}}}
+                                            "languages": langs, "release_date": str(ts), "censor": "UA",
+                                            "image": f"https://cdn.district.in/movies-assets/images/cinema/p{i}.jpg"}}}
              for n, i, langs, ts in movies]
     state = {"props": {"pageProps": {"data": {"serverState": {"EDSResponse": {"rails": [
         {"title": "In the Spotlight", "items": items[:1]}, {"title": rail_title, "items": items},
@@ -170,6 +171,7 @@ def test_movie_rails_give_real_titles_languages_and_dates():
     assert [(m.id, m.name, m.languages) for m in movies] == [
         ("MV176735", "Avengers: Doomsday", ("English", "Tamil")), ("MV207332", "Dune: Part Three", ("English",))]
     assert str(movies[0].release_date) == "2026-12-17" and movies[0].status == BOOKABLE
+    assert movies[0].poster == "https://cdn.district.in/movies-assets/images/cinema/p176735.jpg"
 
 
 async def test_list_movies_merges_coming_soon_and_caches():

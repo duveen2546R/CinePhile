@@ -134,6 +134,29 @@ export function Posters({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cityKeys]);
+
+  // Movie posters, from each city's stored movie list (read from our database, not the site).
+  const [posters, setPosters] = useState<Record<string, Record<string, string>>>({});
+  const movieCityKeys = useMemo(
+    () => [...new Set(watches.map((w) => `${w.source}|${w.city_code}`))].sort().join(","),
+    [watches],
+  );
+  useEffect(() => {
+    for (const key of movieCityKeys ? movieCityKeys.split(",") : []) {
+      if (posters[key]) continue;
+      const [source, city] = key.split("|");
+      api
+        .movieList(source, city)
+        .then((r) =>
+          setPosters((cur) => ({
+            ...cur,
+            [key]: Object.fromEntries(r.movies.filter((m) => m.poster).map((m) => [m.id, m.poster as string])),
+          })),
+        )
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [movieCityKeys]);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 15000);
     return () => clearInterval(t);
@@ -153,21 +176,40 @@ export function Posters({
     <div className="posters">
       {watches.map((w, i) => {
         const title = w.movie_name || w.movie_query;
+        const poster = w.movie_id ? posters[`${w.source}|${w.city_code}`]?.[w.movie_id] : undefined;
         const st: Status = w.active || w.completed || w.source === "district" ? watchStatus(w) : { text: "Paused", tone: "wait" };
         return (
           <article key={w.id} className={`poster-card ${w.active || w.completed ? "" : "paused"}`}>
-            <div className={`poster ${POSTERS[i % POSTERS.length]}`}>
+            <div
+              className={`poster ${POSTERS[i % POSTERS.length]}${poster ? " has-image" : ""}`}
+              style={
+                poster
+                  ? {
+                      // A dark fade top and bottom keeps the tag and city readable on any poster.
+                      backgroundImage:
+                        "linear-gradient(180deg, rgba(0,0,0,.45) 0%, rgba(0,0,0,0) 28%, rgba(0,0,0,0) 62%, rgba(0,0,0,.8) 100%)," +
+                        ` url("${poster.replace(/"/g, "%22")}")`,
+                    }
+                  : undefined
+              }
+              role={poster ? "img" : undefined}
+              aria-label={poster ? `${title} poster` : undefined}
+            >
               <div className="poster-top">
                 <span className={`chip-status tone-${st.tone}`}>{chipLabel(w, st)}</span>
               </div>
-              <div
-                className="poster-title"
-                style={{ ["--longest" as string]: Math.max(...title.split(/\s+/).map((x) => x.length)) }}
-              >
-                <Slab align="left" as="h3">
-                  {title}
-                </Slab>
-              </div>
+              {poster ? (
+                <div />
+              ) : (
+                <div
+                  className="poster-title"
+                  style={{ ["--longest" as string]: Math.max(...title.split(/\s+/).map((x) => x.length)) }}
+                >
+                  <Slab align="left" as="h3">
+                    {title}
+                  </Slab>
+                </div>
+              )}
               <div className="poster-foot">
                 <span className="poster-city">{w.city_name || w.city_code}</span>
                 {w.source !== "district" && (

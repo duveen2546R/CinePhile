@@ -34,6 +34,7 @@ class Movie:
     url: Optional[str] = None
     release_date: Optional[date] = None
     censor: Optional[str] = None
+    poster: Optional[str] = None  # portrait poster image URL from the site, if it has one
 
 
 @dataclass(frozen=True)
