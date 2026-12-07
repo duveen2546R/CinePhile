@@ -77,6 +77,7 @@ def _applied_migrations(conn, names: list[str]) -> set[str]:
                     "select to_regclass('public.seat_watches') is not null").fetchone()[0],
                 "20261207010000_premium_payments.sql": conn.execute(
                     "select to_regclass('public.premium_payments') is not null").fetchone()[0],
+                "20261207020000_theatre_openings.sql": has_column("seat_watches", "released_rows"),
             }
             inferred = [n for n in names if markers.get(n)]
         for n in inferred:

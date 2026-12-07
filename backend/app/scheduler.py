@@ -435,6 +435,17 @@ class Poller:
             with Session(db.engine) as s:
                 for vid, (vname, screens) in snap.venue_screens.items():
                     record_screens(s, source, vid, vname, screens)
+        day_and_venues = theatre_day_of(key)
+        if snap.all_movies and day_and_venues:
+            # Spot movies newly opened at this theatre and date (premium "Just opened" feed).
+            try:
+                from .openings import record_openings
+                with Session(db.engine) as s:
+                    if record_openings(s, source, day_and_venues[0], day_and_venues[1], snap):
+                        for uid in {o.user_id for o in subject.observers.values()}:
+                            bus.publish("opening", {"venues": list(day_and_venues[1])}, user_id=uid)
+            except Exception:  # noqa: BLE001 - never let the feed break a ticket check
+                log.exception("recording theatre openings failed")
         return await subject.notify(self, snap)
 
     async def _apply(self, obs: WatchObserver, source: str, snap: ShowSnapshot) -> PollResult:

@@ -104,6 +104,50 @@ export type SeatShow = {
   free: number | null;
   total: number | null;
 };
+/** The Openings tab. */
+export type OpeningShow = {
+  time: string;
+  screen: string | null;
+  label: string | null;
+  format: string;
+  language: string | null;
+  availability: string | null;
+};
+export type Opening = {
+  id?: number;
+  watch_id?: number | null;
+  movie_id: string | null;
+  movie_name: string;
+  venue_name: string | null;
+  city?: string | null;
+  day: string | null;
+  found_at: string;
+  booking_url: string | null;
+  shows: OpeningShow[];
+};
+export type SeatRelease = {
+  id: number;
+  movie_name: string;
+  venue_name: string;
+  screen: string | null;
+  screen_label: string | null;
+  format: string;
+  language: string | null;
+  show_datetime: string;
+  booking_url: string | null;
+  released_at: string | null;
+  counts_at: string | null;
+  rows: {
+    kind: "row" | "count";
+    area: string;
+    row: string | null; // null: seats opened in this class, rows not known (seat map unavailable)
+    free: number;
+    total: number;
+    gained?: number | null;
+    released_at: string | null;
+  }[];
+};
+export type Feed = { premium: boolean; mine: Opening[]; nearby: Opening[] | null; seats: SeatRelease[] | null };
 export type HeldRow = { area: string; row: string; free: number; total: number };
 export type SeatWatch = {
   id: number;
@@ -125,6 +169,7 @@ export type SeatWatch = {
   status: "watching" | "show_gone" | "ended" | "stopped";
   held_rows: HeldRow[];
   alerted_rows: string[];
+  released_rows?: { kind?: "row" | "count"; area: string; area_label?: string; row?: string; gained?: number }[];
   last_checked_at: string | null;
   last_error: string | null;
 };
@@ -262,6 +307,7 @@ export const api = {
     req<WatchOptions>(`/sources/${source}/watch-options?${q({ city, movie, venues: venues.join(",") })}`),
   settings: () => req<AppSettings>("/settings"),
   notifications: () => req<NotificationLog[]>("/notifications?limit=20"),
+  feed: () => req<Feed>("/feed"),
   premium: () => req<PremiumStatus>("/premium"),
   premiumOrder: () => req<PremiumOrder>("/premium/order", { method: "POST" }),
   verifyPremium: (b: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
@@ -276,6 +322,7 @@ export const api = {
 };
 
 type StreamHandlers = {
+  opening?: (d: unknown) => void;
   seat_watch?: (w: SeatWatch) => void;
   show_event?: (e: ShowEvent) => void;
   watch?: (w: Watch) => void;
@@ -303,6 +350,7 @@ export function useEventStream(handlers: StreamHandlers): boolean {
     on("source_health");
     on("notification");
     on("seat_watch");
+    on("opening");
     return () => es.close();
   }, []);
 

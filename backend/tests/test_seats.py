@@ -86,6 +86,9 @@ class FakeDistrict:
 
     async def seat_map(self, show):
         self.map_reads += 1
+        if getattr(self, "map_refused", False):
+            from app.sources.base import SourceError
+            raise SourceError("District refused the seat map (HTTP 403)", status_code=403, blocked=True)
         return [SeatRow(**r) for r in self.rows]
 
     async def list_cities(self):
@@ -304,3 +307,52 @@ async def test_ticket_watches_and_seat_alerts_share_one_theatre_page(sender):
     finally:
         set_adapters({})
         await district.aclose()
+
+
+
+def test_seats_are_still_alerted_when_the_seat_map_is_refused(district, sender, monkeypatch):
+    monkeypatch.setattr(settings, "seat_map_min_interval_seconds", 0)
+    asha, ravi = _client(email="asha@example.com"), _client(email="ravi@example.com")
+    try:
+        asha.post("/api/seat-watches", json=_body(district))
+        ravi.post("/api/seat-watches", json=_body(district))
+        sender.sent.clear()
+        district.map_refused = True
+        district.free = 42                       # 32 more ELITE seats on the theatre page
+        asyncio.run(SeatChecker().run())
+        subjects = sorted(m.subject for m in sender.sent)
+        assert len(subjects) == 2 and all("32 more seats just opened (ELITE)" in x for x in subjects)
+        w = asha.get("/api/seat-watches").json()[0]
+        assert w["released_rows"][-1]["kind"] == "count" and "Couldn't read the seat map" in w["last_error"]
+        with Session(db.engine) as s:
+            u = s.exec(select(User).where(User.email == "asha@example.com")).one()
+            from app.openings import seat_releases
+            [card] = seat_releases(s, u)
+        assert [(r["kind"], r["area"], r["free"], r["gained"]) for r in card["rows"]] == [("count", "ELITE", 42, 32)]
+    finally:
+        for c in (asha, ravi):
+            c.__exit__(None, None, None)
+
+
+def test_rows_found_later_update_the_card_without_a_second_email(district, sender, monkeypatch):
+    monkeypatch.setattr(settings, "seat_map_min_interval_seconds", 0)
+    c = _client()
+    try:
+        c.post("/api/seat-watches", json=_body(district))
+        sender.sent.clear()
+        checker = SeatChecker()
+        district.map_refused, district.free = True, 42
+        asyncio.run(checker.run())               # count-based alert
+        assert len(sender.sent) == 1
+        district.map_refused = False             # the seat map works again
+        district.rows = [row("A", 30, 32), row("B", 3), row("C", 24)]
+        checker.budget.backoff_until = 0
+        asyncio.run(checker.run())               # rows read: same release, card only
+        assert len(sender.sent) == 1
+        with Session(db.engine) as s:
+            u = s.exec(select(User)).one()
+            from app.openings import seat_releases
+            [card] = seat_releases(s, u)
+        assert [(r["kind"], r["row"]) for r in card["rows"]] == [("row", "A")]   # row letters replace the count
+    finally:
+        c.__exit__(None, None, None)

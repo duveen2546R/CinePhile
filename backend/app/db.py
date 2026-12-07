@@ -15,7 +15,7 @@ from .config import BACKEND_DIR, settings
 TABLES = ("users", "auth_sessions", "watches", "snapshots", "show_events",
           "notification_logs", "source_health", "theatre_screens", "password_resets",
           "source_lists", "seat_watches", "seat_snapshots",
-          "premium_payments")
+          "premium_payments", "theatre_day_movies", "theatre_openings")
 
 
 # Supabase's own certificate authority (https://supabase.com/docs/guides/platform/ssl-enforcement),

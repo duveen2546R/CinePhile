@@ -471,3 +471,42 @@ def render_seat_release(watch: dict, rows: list[dict], to: list[str]) -> EmailMe
                         headline=f"{_e(which)} just {_accent('opened up.')}", body=body,
                         footer=_footer("You're getting this because you follow this show's seats on Cinephile."))
     return EmailMessage(subject, html_body, text, to)
+
+
+def render_seat_count_release(watch: dict, classes: list[dict], to: list[str]) -> EmailMessage:
+    """Premium: seats suddenly freed up in a show's seat class, but the seat map (which says
+    which rows) couldn't be read. Sent from the seat counts so nobody misses the release."""
+    gained = sum(int(c["gained"]) for c in classes)
+    when = datetime.fromisoformat(watch["show_datetime"])
+    show_line = f"{when:%a %d %b}, {when:%I:%M %p}".replace(" 0", " ")
+    screen = " ".join(x for x in (watch.get("screen"), f"({watch['screen_label']})" if watch.get("screen_label") else None,
+                                  watch.get("format")) if x)
+    names = ", ".join(c["area_label"] for c in classes)
+    subject = f"🎟️ {gained} more seats just opened ({names}): {watch['movie_name']} · {watch['venue_name']} · {show_line}"
+    detail_rows = "".join(
+        f'<tr><td style="border-top:1px solid {LINE};padding:10px 0;font-family:{SANS};font-size:16px;color:{FG};">'
+        f'{_e(c["area_label"])} · +{int(c["gained"])} seats</td>'
+        f'<td align="right" style="border-top:1px solid {LINE};padding:10px 0;font-family:{SANS};font-size:15px;color:{SOFT};">'
+        f'{int(c["free"])} of {int(c["total"])} free now</td></tr>' for c in classes)
+    body = (
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px;">'
+        f'<tr><td bgcolor="{SURFACE}" style="background:{SURFACE};border-radius:8px;padding:22px;font-family:{SANS};">'
+        f'{_chip("Seats opened", light=True)}'
+        f'<div style="font-size:30px;line-height:1.05;font-weight:500;color:{FG};letter-spacing:-1.2px;padding:20px 0 6px;">'
+        f'{_e(watch["movie_name"])}</div>'
+        f'<div style="font-size:16px;color:{SOFT};line-height:1.5;">{_e(watch["venue_name"])}<br>{_e(screen)}<br>'
+        f'{_e(show_line)}{" · " + _e(watch["language"]) if watch.get("language") else ""}</div>'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">{detail_rows}</table>'
+        + ('<div style="padding-top:22px;">' + _button("Pick your seats on District", watch["booking_url"]) + "</div>"
+           if watch.get("booking_url") else "")
+        + "</td></tr></table>"
+        + _p("We couldn't see which rows yet, so we're telling you straight away. If the row letters become "
+             "available, they'll appear on your seat alert in Cinephile.", 15)
+    )
+    text = (f"{gained} more seats just opened for {watch['movie_name']} at {watch['venue_name']}, {screen}, {show_line}.\n"
+            + "\n".join(f"  {c['area_label']}: +{c['gained']} (now {c['free']} of {c['total']} free)" for c in classes)
+            + f"\n\nBook: {watch.get('booking_url') or ''}\n\nManage your alerts: {settings.app_url}")
+    html_body = _layout(preheader=f"{gained} seats just freed up in {names}.", kicker="Premium · seat alert",
+                        headline=f"{gained} more seats just {_accent('opened up.')}", body=body,
+                        footer=_footer("You're getting this because you follow this show's seats on Cinephile."))
+    return EmailMessage(subject, html_body, text, to)

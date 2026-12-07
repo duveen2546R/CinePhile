@@ -20,6 +20,12 @@ function statusOf(w: SeatWatch): { text: string; detail: string; tone: "open" | 
   if (w.status === "ended") return { text: "Show has started", detail: "Seat alerts for this show are finished.", tone: "wait" };
   if (w.status === "stopped") return { text: "Stopped", detail: "You stopped this alert.", tone: "wait" };
   if (!w.last_checked_at) return { text: "Checking…", detail: "Reading the seat map now.", tone: "checking" };
+  const counted = (w.released_rows ?? []).filter((r) => r.kind === "count");
+  if (!w.alerted_rows.length && counted.length) {
+    const last = counted[counted.length - 1];
+    return { text: `Seats opened: ${last.area_label ?? last.area} +${last.gained ?? ""}`,
+             detail: "We emailed you. Row letters appear here if the seat map becomes readable.", tone: "open" };
+  }
   if (w.alerted_rows.length) {
     const rows = w.alerted_rows.map((k) => k.split(":").slice(1).join(":"));
     return { text: `Released: ${rows.length === 1 ? "Row" : "Rows"} ${rows.join(", ")}`,
@@ -150,6 +156,7 @@ function Upgrade({ onUser }: { onUser: (u: User) => void }) {
         <li>Follow up to 3 shows at a time</li>
         <li>An email the moment a held-back row opens, naming the rows</li>
         <li>A link straight to the show's seat page on District</li>
+        <li>Other movies the moment they open at the theatres and dates you watch</li>
       </ul>
       {st?.can_pay ? (
         <>

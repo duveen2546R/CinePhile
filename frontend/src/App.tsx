@@ -5,6 +5,7 @@ import {
   AppSettings,
   NotificationLog,
   setUnauthorizedHandler,
+  Feed,
   SeatWatch,
   ShowEvent,
   Source,
@@ -15,7 +16,7 @@ import {
 import { Statement, Wordmark } from "./components/Type";
 import { Alerts } from "./pages/Alerts";
 import { AuthRoute, authRouteFromHash, AuthScreen, goTo } from "./pages/Auth";
-import { ShowRows } from "./pages/Shows";
+import { Openings } from "./pages/Shows";
 import { Theatres } from "./pages/Theatres";
 import { AddWatch, Posters } from "./pages/Watches";
 import { SeatAlerts, SeatForm } from "./pages/Seats";
@@ -102,6 +103,8 @@ function Home({
   const [view, setView] = useState<View>(() => viewFromHash());
   const [adding, setAdding] = useState(false);
   const [seatWatches, setSeatWatches] = useState<SeatWatch[]>([]);
+  const [feed, setFeed] = useState<Feed>({ premium: false, mine: [], nearby: null, seats: null });
+  const loadFeed = useCallback(() => api.feed().then(setFeed).catch(() => {}), []);
   const [addingSeat, setAddingSeat] = useState(false);
   const [showWelcome, setShowWelcome] = useState(welcome);
   const [desktopAlerts, setDesktopAlerts] = useState(
@@ -122,7 +125,12 @@ function Home({
       })
       .catch((err: Error) => setLoadError(err.message));
     api.seatWatches().then(setSeatWatches).catch(() => {});
-  }, []);
+    loadFeed();
+  }, [loadFeed]);
+  // Premium unlocked (or ended): the "Just opened" section follows.
+  useEffect(() => {
+    loadFeed();
+  }, [user.premium, loadFeed]);
 
   // Tabs follow the URL hash, so Back works and a tab can be bookmarked.
   useEffect(() => {
@@ -140,6 +148,7 @@ function Home({
     show_event: (e) => {
       setEvents((prev) => (prev.some((x) => x.id === e.id) ? prev : [e, ...prev]));
       setFresh((prev) => new Set(prev).add(e.id));
+      loadFeed();
       chime();
       if (desktopAlerts && document.visibilityState !== "visible") {
         const title = e.kind === "booking_opened" ? `Bookings open: ${e.movie_name}` : `${e.movie_name}: ${e.format}`;
@@ -154,8 +163,11 @@ function Home({
       ),
     source_health: () => refreshSources(),
     notification: (n) => setNotifications((prev) => [n, ...prev.filter((x) => x.id !== n.id)]),
-    seat_watch: (w) =>
-      setSeatWatches((prev) => (prev.some((x) => x.id === w.id) ? prev.map((x) => (x.id === w.id ? w : x)) : [w, ...prev])),
+    opening: () => loadFeed(),
+    seat_watch: (w) => {
+      setSeatWatches((prev) => (prev.some((x) => x.id === w.id) ? prev.map((x) => (x.id === w.id ? w : x)) : [w, ...prev]));
+      if (w.alerted_rows.length || w.released_rows?.length) loadFeed(); // releases show up in Openings too
+    },
   });
 
   const go = (v: View) => {
@@ -187,7 +199,7 @@ function Home({
   const tabs: { id: View; label: string; badge?: number | string }[] = [
     { id: "watches", label: "Watches", badge: current.length || undefined },
     { id: "history", label: "History", badge: finished.length || undefined },
-    { id: "shows", label: "New shows", badge: freshCount || undefined },
+    { id: "openings", label: "Openings", badge: freshCount || undefined },
     { id: "seats", label: "Seat alerts", badge: user.premium ? seatWatches.filter((w) => w.active).length || undefined : "Premium" },
     { id: "theatres", label: "Theatres" },
     { id: "alerts", label: "Alerts", badge: emailOff || failedEmails ? "!" : undefined },
@@ -331,15 +343,16 @@ function Home({
           </section>
         )}
 
-        {view === "shows" && (
+        {view === "openings" && (
           <section>
             <div className="view-head">
               <div>
-                <h1 className="view-title">New <em>shows</em></h1>
-                <p className="view-sub">Everything your watches have found, newest first.</p>
+                <h1 className="view-title">Ticket <em>openings</em></h1>
+                <p className="view-sub">Shows you can book right now, newest first. Past shows drop off on their own.</p>
               </div>
             </div>
-            <ShowRows events={events} freshIds={fresh} />
+            <Openings mine={feed.mine} nearby={feed.nearby} seats={feed.seats} premium={feed.premium}
+              onUpgrade={() => go("seats")} />
           </section>
         )}
 
@@ -472,9 +485,10 @@ function ScrollCue({ target, label }: { target: string; label: string }) {
   );
 }
 
-type View = "watches" | "history" | "shows" | "seats" | "theatres" | "alerts";
-const VIEWS: View[] = ["watches", "history", "shows", "seats", "theatres", "alerts"];
+type View = "watches" | "history" | "openings" | "seats" | "theatres" | "alerts";
+const VIEWS: View[] = ["watches", "history", "openings", "seats", "theatres", "alerts"];
 function viewFromHash(): View {
-  const h = window.location.hash.replace("#", "") as View;
+  const raw = window.location.hash.replace("#", "");
+  const h = (raw === "shows" ? "openings" : raw) as View;
   return VIEWS.includes(h) ? h : "watches";
 }

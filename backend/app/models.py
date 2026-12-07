@@ -89,6 +89,8 @@ class SeatWatch(SQLModel, table=True):
     status: str = "watching"  # watching / show_gone / ended / stopped
     held_rows: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
     alerted_rows: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    # each released row with when it opened, for the Openings feed
+    released_rows: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
     last_checked_at: Optional[NaiveDatetime] = None
     last_error: Optional[str] = None
     created_at: NaiveDatetime = Field(default_factory=now_ist)
@@ -207,6 +209,34 @@ class SourceList(SQLModel, table=True):
     key: str = Field(primary_key=True)   # city code; "" for the city list
     items: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
     fetched_at: NaiveDatetime = Field(default_factory=now_ist)
+
+
+class TheatreDayMovies(SQLModel, table=True):
+    """Movies seen at one theatre on one date so far (to spot newly opened ones)."""
+
+    __tablename__ = "theatre_day_movies"
+
+    source: str = Field(primary_key=True)
+    venue_id: str = Field(primary_key=True)
+    day: date = Field(primary_key=True)
+    movie_ids: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    checked_at: NaiveDatetime = Field(default_factory=now_ist)
+
+
+class TheatreOpening(SQLModel, table=True):
+    """Premium: a movie whose shows newly appeared at a checked theatre on a date."""
+
+    __tablename__ = "theatre_openings"
+
+    source: str = Field(primary_key=True)
+    venue_id: str = Field(primary_key=True)
+    day: date = Field(primary_key=True)
+    movie_id: str = Field(primary_key=True)
+    movie_name: str
+    venue_name: Optional[str] = None
+    shows: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    booking_url: Optional[str] = None
+    found_at: NaiveDatetime = Field(default_factory=now_ist)
 
 
 class TheatreScreen(SQLModel, table=True):

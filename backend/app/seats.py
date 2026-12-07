@@ -83,6 +83,24 @@ def counts_jumped(previous: Optional[dict], current: dict, threshold: int) -> bo
     return False
 
 
+def count_jumps(previous: Optional[dict], current: dict, labels: dict[str, str], threshold: int) -> list[dict]:
+    """Seat classes that suddenly got more free seats (or more seats in total), from the
+    theatre page's counts: [{area, area_label, before, free, total, gained}]."""
+    out = []
+    for code, (free, total) in current.items():
+        old = (previous or {}).get(code)
+        if not old:
+            continue
+        if free - old[0] >= threshold or total > old[1]:
+            out.append({"area": code, "area_label": labels.get(code, code), "before": old[0], "free": free,
+                        "total": total, "gained": free - old[0]})
+    return out
+
+
+# A row-level email right after a count-based one is the same release: only the card updates.
+SAME_RELEASE = timedelta(minutes=30)
+
+
 def in_classes(rows: list[dict], classes: list[str]) -> list[dict]:
     """Rows in the chosen seat classes (matched on code or name). If none of the chosen
     classes appear in the seat map (sites name them differently), keep every row."""
@@ -145,13 +163,25 @@ class SeatObserver:
 
     watch_id: int
 
-    def update(self, s: Session, show_rows: Optional[list[dict]], released: list[dict]) -> Optional[dict]:
-        """Refresh the card and work out what to email. Returns the email to send, if any."""
+    def update(self, s: Session, show_rows: Optional[list[dict]], released: list[dict],
+               count_jumps: list[dict] = (), error: Optional[str] = None) -> Optional[dict]:
+        """Refresh the card and work out what to email. Returns the email to send, if any.
+
+        `count_jumps` are seat classes that suddenly got free seats while the seat map couldn't
+        be read: they're alerted on their own (no row letters) so no release is missed."""
         w = s.get(SeatWatch, self.watch_id)
         if w is None or not w.active:
             return None
-        w.last_checked_at = now_ist()
-        w.last_error = None
+        now = now_ist()
+        w.last_checked_at = now
+        w.last_error = error
+        classes = list(w.seat_classes or [])
+        wanted = {c.upper() for c in classes}
+        mine_counts = [j for j in count_jumps
+                       if not wanted or j["area"].upper() in wanted or j["area_label"].upper() in wanted]
+        if mine_counts:
+            w.released_rows = list(w.released_rows or []) + [
+                {**j, "kind": "count", "released_at": now.isoformat()} for j in mine_counts]
         mine_new: list[dict] = []
         if show_rows is not None:
             mine = in_classes(show_rows, list(w.seat_classes or []))
@@ -161,16 +191,24 @@ class SeatObserver:
             mine_released = [r for r in in_classes(released, list(w.seat_classes or [])) if row_key(r) not in already]
             if mine_released:
                 w.alerted_rows = sorted(already | {row_key(r) for r in mine_released})
-                mine_new = mine_released
+                w.released_rows = list(w.released_rows or []) + [
+                    {**r, "kind": "row", "released_at": now.isoformat()} for r in mine_released]
+                # Already emailed from the seat counts a moment ago? Then just update the card.
+                recent = {e["area"].upper() for e in (w.released_rows or []) if e.get("kind") == "count"
+                          and e.get("released_at", "") >= (now - SAME_RELEASE).isoformat()} | {
+                    e["area_label"].upper() for e in (w.released_rows or []) if e.get("kind") == "count"
+                    and e.get("released_at", "") >= (now - SAME_RELEASE).isoformat()}
+                mine_new = [r for r in mine_released
+                            if r["area"].upper() not in recent and r["area_label"].upper() not in recent]
         s.add(w)
         s.commit()
         s.refresh(w)
         bus.publish("seat_watch", seat_watch_json(w), user_id=w.user_id)
-        if not mine_new:
+        if not mine_new and not mine_counts:
             return None
         owner = s.get(User, w.user_id)
-        return {"watch": seat_watch_json(w), "rows": mine_new, "to": owner.email if owner else None,
-                "user_id": w.user_id}
+        return {"watch": seat_watch_json(w), "rows": mine_new, "counts": [] if mine_new else mine_counts,
+                "to": owner.email if owner else None, "user_id": w.user_id}
 
 
 @dataclass
@@ -186,11 +224,12 @@ class SeatSubject:
     def attach(self, obs: SeatObserver) -> None:
         self.observers[obs.watch_id] = obs
 
-    def notify(self, s: Session, show_rows: Optional[list[dict]], released: list[dict]) -> list[dict]:
+    def notify(self, s: Session, show_rows: Optional[list[dict]], released: list[dict],
+               count_jumps: list[dict] = (), error: Optional[str] = None) -> list[dict]:
         emails = []
         for obs in self.observers.values():
             try:
-                mail = obs.update(s, show_rows, released)
+                mail = obs.update(s, show_rows, released, count_jumps, error)
             except Exception:  # noqa: BLE001 - one watch must not block the others
                 log.exception("seat watch %s update failed", obs.watch_id)
                 s.rollback()
@@ -278,7 +317,7 @@ class SeatChecker:
         return n
 
     async def check(self, subj: SeatSubject, force_map: bool = False) -> None:
-        from .notify.email import render_seat_release
+        from .notify.email import render_seat_count_release, render_seat_release
         from .notify.service import Mail, send_many
 
         adapter = get_adapter(subj.source)
@@ -300,28 +339,32 @@ class SeatChecker:
             return
 
         counts = {a.code: [a.avail, a.total] for a in show.areas}
+        labels = {a.code: a.label for a in show.areas}
         with Session(db.engine) as s:
             snap = s.get(SeatSnapshot, (subj.source, subj.venue_id, subj.session_id))
             if snap is None:
                 snap = SeatSnapshot(source=subj.source, venue_id=subj.venue_id, session_id=subj.session_id,
                                     show_datetime=show.show_datetime)
-            if counts_jumped(snap.counts, counts, settings.seat_release_min_seats):
+            jumps = count_jumps(snap.counts, counts, labels, settings.seat_release_min_seats)
+            if jumps:
                 snap.map_pending = True
             snap.counts, snap.counts_at = counts, now
             need_map = force_map or snap.seat_rows is None or snap.map_pending
             today = now.date()
             map_rows: Optional[list[dict]] = None
             released: list[dict] = []
+            map_read, map_error = False, None
             if need_map and show_allows_map(snap, today, now) and self.budget.allows():
                 self.budget.spend()
                 try:
                     rows = [asdict(r) for r in await adapter.seat_map(show)]
                 except SourceError as e:
                     self.budget.failed(e.blocked)
-                    s.add(snap)
-                    s.commit()
-                    self._mark(subj, error="Couldn't read the seat map right now. Retrying.")
-                    return
+                    rows, map_error = None, "Couldn't read the seat map right now. Retrying."
+            else:
+                rows = None
+            if rows is not None:
+                map_read = True
                 self.budget.ok()
                 previous = snap.seat_rows
                 if snap.map_calls_day != today:
@@ -333,11 +376,17 @@ class SeatChecker:
                     released = released_rows(previous, rows)
             s.add(snap)
             s.commit()
-            emails = subj.notify(s, map_rows if map_rows is not None else snap.seat_rows, released)
+            # Seats jumped but the seat map couldn't be read (refused, limits reached, or a show
+            # with no seat map): alert from the counts now rather than miss the release.
+            fallback = jumps if jumps and not map_read else []
+            emails = subj.notify(s, map_rows if map_rows is not None else snap.seat_rows, released,
+                                 fallback, map_error)
 
         # Every follower's email at the same time (capped), not one after another.
-        await send_many([Mail("seat_release", render_seat_release(m["watch"], m["rows"], [m["to"]]),
-                              user_id=m["user_id"]) for m in emails if m["to"]])
+        await send_many([
+            Mail("seat_release", render_seat_release(m["watch"], m["rows"], [m["to"]]) if m["rows"]
+                 else render_seat_count_release(m["watch"], m["counts"], [m["to"]]), user_id=m["user_id"])
+            for m in emails if m["to"]])
 
     def _mark(self, subj: SeatSubject, error: Optional[str] = None) -> None:
         with Session(db.engine) as s:

@@ -31,6 +31,18 @@ def list_events(
     return [e.model_dump(mode="json") for e in s.exec(q).all()]
 
 
+@router.get("/feed")
+def feed(s: Session = Depends(get_session), user: User = Depends(current_user)):
+    """The Openings tab: your openings with their show times, plus (premium) other movies that
+    just opened at the theatres and dates you watch."""
+    from ..openings import my_openings, nearby_openings, seat_releases
+    from ..payments import is_premium
+    premium = is_premium(user)
+    return {"premium": premium, "mine": my_openings(s, user),
+            "nearby": nearby_openings(s, user) if premium else None,
+            "seats": seat_releases(s, user) if premium else None}
+
+
 def _sse(event: str, data) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
