@@ -278,8 +278,9 @@ function Home({
                   { serif: "can't miss." },
                 ]}
               />
+              <ScrollCue target="watch-list" label={current.length ? "Scroll to your watches" : "Scroll to add a watch"} />
             </div>
-            <div className="section-bar">
+            <div className="section-bar" id="watch-list">
               <p>
                 {current.length === 0
                   ? finished.length
@@ -443,6 +444,31 @@ function Home({
         </div>
       )}
     </div>
+  );
+}
+
+/** A gently bouncing "scroll down" hint under the headline. Click jumps to `target`; it
+ *  fades out once the page has been scrolled. */
+function ScrollCue({ target, label }: { target: string; label: string }) {
+  const [hidden, setHidden] = useState(() => window.scrollY > 80);
+  useEffect(() => {
+    const onScroll = () => setHidden(window.scrollY > 80);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  return (
+    <button
+      type="button"
+      className={`scroll-cue${hidden ? " gone" : ""}`}
+      aria-hidden={hidden}
+      tabIndex={hidden ? -1 : 0}
+      onClick={() => document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+    >
+      <span className="scroll-cue-ring" aria-hidden="true">
+        <span className="scroll-cue-arrow">↓</span>
+      </span>
+      {label}
+    </button>
   );
 }
 

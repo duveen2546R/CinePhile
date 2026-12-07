@@ -440,3 +440,22 @@ select option { background: var(--surface); color: var(--fg); }
 /* See-through backdrop: the Seat alerts page stays visible, dimmed and softly blurred. */
 .razorpay-backdrop { background: rgba(0, 0, 0, 0.55) !important; backdrop-filter: blur(3px);
   -webkit-backdrop-filter: blur(3px); }
+
+/* "Scroll to your watches" cue under the headline */
+/* Pinned to the bottom of the screen, so it's visible whatever the screen height. */
+.scroll-cue { position: fixed; left: 50%; bottom: 28px; z-index: 15; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 12px; padding: 6px 20px 6px 6px; border-radius: 999px;
+  background: rgba(30, 30, 30, 0.88); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--line); color: var(--soft); font-size: 14px; font-weight: 500; cursor: pointer;
+  white-space: nowrap; transition: opacity 300ms ease, transform 300ms ease; }
+.scroll-cue:hover { color: var(--fg); }
+.scroll-cue.gone { opacity: 0; transform: translate(-50%, 12px); pointer-events: none; }
+.scroll-cue-ring { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px;
+  background: var(--surface-2); overflow: hidden; }
+.scroll-cue-arrow { font-size: 20px; color: var(--fg); animation: scroll-cue 1.8s ease-in-out infinite; }
+@keyframes scroll-cue {
+  0% { transform: translateY(-14px); opacity: 0; }
+  35%, 60% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(14px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .scroll-cue-arrow { animation: none; } }
