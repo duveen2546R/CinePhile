@@ -5,6 +5,7 @@ import {
   AppSettings,
   NotificationLog,
   setUnauthorizedHandler,
+  SeatWatch,
   ShowEvent,
   Source,
   useEventStream,
@@ -17,6 +18,7 @@ import { AuthRoute, authRouteFromHash, AuthScreen, goTo } from "./pages/Auth";
 import { ShowRows } from "./pages/Shows";
 import { Theatres } from "./pages/Theatres";
 import { AddWatch, Posters } from "./pages/Watches";
+import { SeatAlerts, SeatForm } from "./pages/Seats";
 
 function chime() {
   try {
@@ -67,6 +69,7 @@ export default function App() {
   return (
     <Home
       user={user}
+      onUser={setUser}
       welcome={welcome}
       onSignedOut={() => {
         setWelcome(false);
@@ -78,7 +81,17 @@ export default function App() {
   );
 }
 
-function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; onSignedOut: () => void }) {
+function Home({
+  user,
+  onUser,
+  welcome,
+  onSignedOut,
+}: {
+  user: User;
+  onUser: (u: User) => void;
+  welcome: boolean;
+  onSignedOut: () => void;
+}) {
   const [watches, setWatches] = useState<Watch[]>([]);
   const [events, setEvents] = useState<ShowEvent[]>([]);
   const [fresh, setFresh] = useState<Set<number>>(new Set());
@@ -88,6 +101,8 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
   const [loadError, setLoadError] = useState<string | null>(null);
   const [view, setView] = useState<View>(() => viewFromHash());
   const [adding, setAdding] = useState(false);
+  const [seatWatches, setSeatWatches] = useState<SeatWatch[]>([]);
+  const [addingSeat, setAddingSeat] = useState(false);
   const [showWelcome, setShowWelcome] = useState(welcome);
   const [desktopAlerts, setDesktopAlerts] = useState(
     typeof Notification !== "undefined" && Notification.permission === "granted",
@@ -106,6 +121,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
         setNotifications(n);
       })
       .catch((err: Error) => setLoadError(err.message));
+    api.seatWatches().then(setSeatWatches).catch(() => {});
   }, []);
 
   // Tabs follow the URL hash, so Back works and a tab can be bookmarked.
@@ -138,6 +154,8 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
       ),
     source_health: () => refreshSources(),
     notification: (n) => setNotifications((prev) => [n, ...prev.filter((x) => x.id !== n.id)]),
+    seat_watch: (w) =>
+      setSeatWatches((prev) => (prev.some((x) => x.id === w.id) ? prev.map((x) => (x.id === w.id ? w : x)) : [w, ...prev])),
   });
 
   const go = (v: View) => {
@@ -164,6 +182,7 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
   const tabs: { id: View; label: string; badge?: number | string }[] = [
     { id: "watches", label: "Watches", badge: watches.length || undefined },
     { id: "shows", label: "New shows", badge: freshCount || undefined },
+    { id: "seats", label: "Seat alerts", badge: user.premium ? seatWatches.filter((w) => w.active).length || undefined : "Premium" },
     { id: "theatres", label: "Theatres" },
     { id: "alerts", label: "Alerts", badge: emailOff || failedEmails ? "!" : undefined },
   ];
@@ -295,6 +314,27 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
           </section>
         )}
 
+        {view === "seats" && (
+          <section>
+            <div className="view-head">
+              <div>
+                <h1 className="view-title">Seat <em>alerts</em></h1>
+                <p className="view-sub">
+                  Follow one exact show and hear the moment held-back rows of seats are released.
+                </p>
+              </div>
+            </div>
+            <SeatAlerts
+              user={user}
+              watches={seatWatches}
+              onChange={(w) => setSeatWatches((prev) => prev.map((x) => (x.id === w.id ? w : x)))}
+              onDelete={(id) => setSeatWatches((prev) => prev.filter((x) => x.id !== id))}
+              onAdd={() => setAddingSeat(true)}
+              onUser={onUser}
+            />
+          </section>
+        )}
+
         {view === "theatres" && (
           <section>
             <div className="view-head">
@@ -356,12 +396,30 @@ function Home({ user, welcome, onSignedOut }: { user: User; welcome: boolean; on
           </aside>
         </div>
       )}
+
+      {addingSeat && (
+        <div className="sheet-backdrop" onClick={() => setAddingSeat(false)}>
+          <aside className="sheet" role="dialog" aria-modal="true" aria-label="Follow a show"
+            onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && setAddingSeat(false)}>
+            <div className="sheet-head">
+              <h2 className="view-title small">Follow a show</h2>
+              <button className="notice-close" aria-label="Close" onClick={() => setAddingSeat(false)}>×</button>
+            </div>
+            <SeatForm
+              onCreated={(w) => {
+                setSeatWatches((prev) => [w, ...prev.filter((x) => x.id !== w.id)]);
+                setAddingSeat(false);
+              }}
+            />
+          </aside>
+        </div>
+      )}
     </div>
   );
 }
 
-type View = "watches" | "shows" | "theatres" | "alerts";
-const VIEWS: View[] = ["watches", "shows", "theatres", "alerts"];
+type View = "watches" | "shows" | "seats" | "theatres" | "alerts";
+const VIEWS: View[] = ["watches", "shows", "seats", "theatres", "alerts"];
 function viewFromHash(): View {
   const h = window.location.hash.replace("#", "") as View;
   return VIEWS.includes(h) ? h : "watches";

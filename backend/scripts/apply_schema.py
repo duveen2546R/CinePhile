@@ -73,6 +73,10 @@ def _applied_migrations(conn, names: list[str]) -> set[str]:
                     "select to_regclass('public.password_resets') is not null").fetchone()[0],
                 "20261206060000_source_lists.sql": conn.execute(
                     "select to_regclass('public.source_lists') is not null").fetchone()[0],
+                "20261207000000_seat_release.sql": conn.execute(
+                    "select to_regclass('public.seat_watches') is not null").fetchone()[0],
+                "20261207010000_premium_payments.sql": conn.execute(
+                    "select to_regclass('public.premium_payments') is not null").fetchone()[0],
             }
             inferred = [n for n in names if markers.get(n)]
         for n in inferred:

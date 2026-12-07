@@ -87,6 +87,22 @@ def _health(s: Session, source: str) -> SourceHealth:
     return h
 
 
+def _theatre_name(s: Session, source: str, city: str, venue_id: str, snap: ShowSnapshot) -> str | None:
+    """A watched theatre's name, for "tickets opened" alerts (which aren't tied to one show):
+    from this check's shows, else the stored theatre list, else the remembered screens."""
+    from .models import SourceList, TheatreScreen
+    for sh in snap.shows:
+        if sh.venue_id == venue_id and sh.venue_name:
+            return sh.venue_name
+    row = s.get(SourceList, (source, "venues", city))
+    for v in (row.items if row else []):
+        if v.get("id") == venue_id and v.get("name"):
+            return v["name"]
+    ts = s.exec(select(TheatreScreen).where(TheatreScreen.source == source,
+                                            TheatreScreen.venue_id == venue_id)).first()
+    return ts.venue_name if ts and ts.venue_name else None
+
+
 def subject_key(source: str, spec: WatchSpec) -> tuple:
     """What a fetch for this watch reads. Watches with equal keys share one fetch."""
     adapter = get_adapter(source)
@@ -166,6 +182,13 @@ class Poller:
                                        id="keepalive", coalesce=True, max_instances=1,
                                        next_run_time=datetime.now(IST) + timedelta(seconds=30))
                 log.info("keep-alive: pinging %s every %ss", settings.keepalive_target, settings.keepalive_seconds)
+            # Premium seat-release alerts: one check per followed show (see app/seats.py).
+            if settings.enable_seat_alerts:
+                from .seats import seat_checker
+                self.scheduler.add_job(seat_checker.run, IntervalTrigger(seconds=max(15, settings.poll_seconds),
+                                                                         jitter=3, timezone=IST),
+                                       id="seat-alerts", coalesce=True, max_instances=1,
+                                       next_run_time=datetime.now(IST) + timedelta(seconds=10))
             # City, movie and theatre lists for the watch form live in the database; any
             # list older than 12 hours is re-downloaded. Checked every 30 minutes.
             self.scheduler.add_job(self.refresh_lists, IntervalTrigger(minutes=30, timezone=IST),
@@ -414,10 +437,13 @@ class Poller:
                 if s.exec(select(ShowEvent.id).where(ShowEvent.dedupe_key == key)).first():
                     continue
                 sh = d.show
+                venue_id = sh.venue_id if sh else (spec.venue_ids[0] if len(spec.venue_ids) == 1 else None)
+                venue_name = sh.venue_name if sh else (
+                    _theatre_name(s, source, spec.city_code, venue_id, snap) if venue_id else None)
                 ev = ShowEvent(
                     dedupe_key=key, user_id=user_id, watch_id=watch_id, kind=d.kind, source=source,
                     city_code=spec.city_code, movie_id=d.movie_id, movie_name=d.movie_name,
-                    venue_id=sh.venue_id if sh else None, venue_name=sh.venue_name if sh else None,
+                    venue_id=venue_id, venue_name=venue_name,
                     show_datetime=(sh.show_datetime if sh else
                                    datetime.combine(d.open_date, time.min) if d.open_date else None),
                     format=sh.format if sh else None, language=sh.language if sh else None,

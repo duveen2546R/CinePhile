@@ -67,7 +67,9 @@ class LoginBody(BaseModel):
 
 
 def public(user: User) -> dict:
-    return {"id": user.id, "email": user.email, "name": user.name,
+    from ..payments import is_premium
+    return {"id": user.id, "email": user.email, "name": user.name, "premium": is_premium(user),
+            "premium_until": user.premium_until.isoformat() if user.premium_until else None,
             "created_at": user.created_at.isoformat()}
 
 

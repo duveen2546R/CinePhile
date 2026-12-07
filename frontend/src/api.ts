@@ -63,7 +63,78 @@ export type Health = {
 };
 
 export type Source = { name: string; label: string; health: Health | null };
-export type User = { id: number; email: string; name: string; created_at: string };
+export type User = {
+  id: number;
+  email: string;
+  name: string;
+  premium?: boolean;
+  premium_until?: string | null;
+  created_at: string;
+};
+export type PremiumStatus = {
+  premium: boolean;
+  premium_until: string | null;
+  granted: boolean;
+  can_pay: boolean;
+  price_inr: number;
+  days: number;
+};
+export type PremiumOrder = {
+  order_id: string;
+  amount: number;
+  currency: string;
+  key_id: string;
+  name: string;
+  email: string;
+  description: string;
+};
+
+/** Premium seat alerts: one exact show (movie + theatre + screen + time). */
+export type SeatClass = { code: string; label: string; free: number; total: number; price: number | null };
+export type SeatShow = {
+  session_id: string;
+  show_datetime: string;
+  screen: string | null;
+  screen_label: string | null;
+  format: string;
+  language: string | null;
+  classes: SeatClass[];
+  free: number | null;
+  total: number | null;
+};
+export type HeldRow = { area: string; row: string; free: number; total: number };
+export type SeatWatch = {
+  id: number;
+  city_code: string;
+  city_name: string | null;
+  movie_id: string;
+  movie_name: string;
+  venue_id: string;
+  venue_name: string;
+  session_id: string;
+  show_datetime: string;
+  screen: string | null;
+  screen_label: string | null;
+  format: string;
+  language: string | null;
+  booking_url: string | null;
+  seat_classes: string[];
+  active: boolean;
+  status: "watching" | "show_gone" | "ended" | "stopped";
+  held_rows: HeldRow[];
+  alerted_rows: string[];
+  last_checked_at: string | null;
+  last_error: string | null;
+};
+export type NewSeatWatch = {
+  city_code: string;
+  city_name?: string;
+  movie_id: string;
+  venue_id: string;
+  day: string;
+  session_id: string;
+  seat_classes: string[];
+};
 export type City = { code: string; name: string; popular?: boolean };
 export type Movie = {
   id: string;
@@ -189,9 +260,21 @@ export const api = {
     req<WatchOptions>(`/sources/${source}/watch-options?${q({ city, movie, venues: venues.join(",") })}`),
   settings: () => req<AppSettings>("/settings"),
   notifications: () => req<NotificationLog[]>("/notifications?limit=20"),
+  premium: () => req<PremiumStatus>("/premium"),
+  premiumOrder: () => req<PremiumOrder>("/premium/order", { method: "POST" }),
+  verifyPremium: (b: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
+    req<PremiumStatus>("/premium/verify", { method: "POST", body: JSON.stringify(b) }),
+  seatShows: (movie: string, venue: string, day: string) =>
+    req<SeatShow[]>(`/seat-shows?${q({ movie, venue, day })}`),
+  seatWatches: () => req<SeatWatch[]>("/seat-watches"),
+  createSeatWatch: (w: NewSeatWatch) =>
+    req<SeatWatch>("/seat-watches", { method: "POST", body: JSON.stringify(w) }),
+  stopSeatWatch: (id: number) => req<SeatWatch>(`/seat-watches/${id}/stop`, { method: "POST" }),
+  deleteSeatWatch: (id: number) => req<void>(`/seat-watches/${id}`, { method: "DELETE" }),
 };
 
 type StreamHandlers = {
+  seat_watch?: (w: SeatWatch) => void;
   show_event?: (e: ShowEvent) => void;
   watch?: (w: Watch) => void;
   source_health?: (h: Health) => void;
@@ -217,6 +300,7 @@ export function useEventStream(handlers: StreamHandlers): boolean {
     on("watch");
     on("source_health");
     on("notification");
+    on("seat_watch");
     return () => es.close();
   }, []);
 

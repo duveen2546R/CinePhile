@@ -52,6 +52,28 @@ class Settings(BaseSettings):
     def _blank_is_off(cls, v):
         return False if v is None or (isinstance(v, str) and not v.strip()) else v
 
+    # Premium seat-release alerts (app/seats.py). The seat map comes from District's booking
+    # service and opens a checkout session per read, so reads are rare and capped.
+    enable_seat_alerts: bool = True
+    seat_release_min_seats: int = 8        # free seats jumping by this much (per class) = check the map
+    seat_map_min_interval_seconds: int = 300   # per show
+    seat_map_daily_cap_per_show: int = 20
+    seat_map_hourly_cap: int = 60          # across the whole site
+    seat_watches_per_user: int = 3
+
+    # Premium payments through Razorpay (test keys start rzp_test_). Without keys, paying is
+    # switched off and premium can only be granted with scripts/set_premium.py.
+    razorpay_key_id: str = ""
+    razorpay_key_secret: str = ""
+    razorpay_webhook_secret: str = ""   # optional: Dashboard -> Webhooks, for payment.captured
+    premium_price_inr: int = 99
+    premium_days: int = 30
+
+    @field_validator("enable_seat_alerts", mode="before")
+    @classmethod
+    def _blank_seat_alerts(cls, v):
+        return True if v is None or (isinstance(v, str) and not v.strip()) else v
+
     scheduler_enabled: bool = True
     enable_fake_source: bool = True  # a demo source for trying the app without hitting real sites
 

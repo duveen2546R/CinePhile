@@ -153,6 +153,8 @@ async def test_two_district_users_same_movie_date_theatre_share_requests(fake, s
         with Session(db.engine) as s:
             assert s.get(Watch, a["id"]).last_movie_status == "bookable"     # English, AUDI 5: open
             assert s.get(Watch, r["id"]).last_movie_status == "open_at_theatre"  # no Hindi show yet
+            opened = s.exec(select(ShowEvent).where(ShowEvent.kind == "booking_opened")).all()
+            assert opened and all(e.venue_id == "333" and e.venue_name == "Big Screens, Chennai" for e in opened)
     finally:
         for c in (asha, ravi):
             c.__exit__(None, None, None)

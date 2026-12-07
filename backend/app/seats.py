@@ -1,0 +1,338 @@
+"""Premium seat-release alerts.
+
+A theatre sometimes holds back whole rows of a show and releases them later. A seat watch
+follows ONE exact show (movie + theatre + screen + time, i.e. one District session) and
+emails its owner when a held-back row opens up.
+
+How a check works, every ~15 seconds per followed show:
+
+1. Cheap: read the show's free/total seats per class from the dated theatre page (the same
+   page the ticket watches read, cached for 10 s, so usually no extra request).
+2. Only if free seats in a class jump by `seat_release_min_seats` (or a class gets bigger),
+   read the seat map (District's booking service: one short-lived checkout session per
+   read), at most once per show every `seat_map_min_interval_seconds`, at most
+   `seat_map_daily_cap_per_show` a day, and at most `seat_map_hourly_cap` an hour site-wide.
+3. Compare rows with the previous map. A row that was held back (>= 80 % taken) and is now
+   largely free counts as released, and every follower gets one email per released row.
+
+Observer pattern, as for ticket watches: a SeatSubject is one show; each person's
+SeatWatch is a SeatObserver attached to it. One check per show, however many follow it.
+"""
+
+from __future__ import annotations
+
+import logging
+import time as clock
+from collections import deque
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Optional
+
+from sqlmodel import Session, select
+
+from . import db
+from .config import settings
+from .models import SeatSnapshot, SeatWatch, User
+from .notify.bus import bus
+from .sources import get_adapter
+from .sources.base import SourceError
+from .timeutil import now_ist
+
+log = logging.getLogger("cinephile.seats")
+
+HELD_SHARE = 0.8       # a row this full (taken / total) counts as held back
+MIN_ROW_SEATS = 4      # ignore tiny rows (aisle stubs, wheelchair spots)
+
+
+# --------------------------------------------------------------------------- pure logic
+
+
+def row_key(r: dict) -> str:
+    return f"{r['area']}:{r['row']}"
+
+
+def held_rows(rows: list[dict]) -> list[dict]:
+    """Rows that look held back: at least 80 % taken (a fully sold row looks the same)."""
+    return [r for r in rows if r["total"] >= MIN_ROW_SEATS and (r["total"] - r["free"]) >= HELD_SHARE * r["total"]]
+
+
+def released_rows(previous: list[dict], current: list[dict]) -> list[dict]:
+    """Rows that were held back before and are now largely free.
+
+    "Largely free": at least half the row, and at least 3 more free seats than before, so a
+    couple of cancellations in a sold-out row don't count."""
+    before = {row_key(r): r for r in held_rows(previous)}
+    out = []
+    for r in current:
+        old = before.get(row_key(r))
+        if old and r["free"] >= max(r["total"] / 2, 1) and r["free"] - old["free"] >= 3:
+            out.append(r)
+    return out
+
+
+def counts_jumped(previous: Optional[dict], current: dict, threshold: int) -> bool:
+    """True if any seat class got `threshold` more free seats, or more seats in total."""
+    if not previous:
+        return False
+    for code, (free, total) in current.items():
+        old = previous.get(code)
+        if not old:
+            continue
+        if free - old[0] >= threshold or total > old[1]:
+            return True
+    return False
+
+
+def in_classes(rows: list[dict], classes: list[str]) -> list[dict]:
+    """Rows in the chosen seat classes (matched on code or name). If none of the chosen
+    classes appear in the seat map (sites name them differently), keep every row."""
+    if not classes:
+        return rows
+    wanted = {c.upper() for c in classes}
+    picked = [r for r in rows if r["area"].upper() in wanted or r["area_label"].upper() in wanted]
+    return picked or rows
+
+
+def describe(rows: list[dict]) -> str:
+    """'Rows A, B' / 'Row A'."""
+    names = [r["row"] for r in rows]
+    return ("Row " if len(names) == 1 else "Rows ") + ", ".join(names)
+
+
+# --------------------------------------------------------------------------- rate limits
+
+
+class MapBudget:
+    """Site-wide cap on seat-map reads per hour, plus a backoff when District refuses."""
+
+    def __init__(self) -> None:
+        self.calls: deque[float] = deque()
+        self.backoff_until = 0.0
+        self.failures = 0
+
+    def allows(self) -> bool:
+        now = clock.monotonic()
+        while self.calls and now - self.calls[0] > 3600:
+            self.calls.popleft()
+        return now >= self.backoff_until and len(self.calls) < settings.seat_map_hourly_cap
+
+    def spend(self) -> None:
+        self.calls.append(clock.monotonic())
+
+    def failed(self, blocked: bool) -> None:
+        self.failures += 1
+        delay = min(3600, (120 if blocked else 60) * 2 ** (self.failures - 1))
+        self.backoff_until = clock.monotonic() + delay
+
+    def ok(self) -> None:
+        self.failures = 0
+        self.backoff_until = 0.0
+
+
+def show_allows_map(snap: SeatSnapshot, today: date, now: datetime) -> bool:
+    if snap.rows_at and now - snap.rows_at < timedelta(seconds=settings.seat_map_min_interval_seconds):
+        return False
+    calls = snap.map_calls if snap.map_calls_day == today else 0
+    return calls < settings.seat_map_daily_cap_per_show
+
+
+# --------------------------------------------------------------------------- observer pattern
+
+
+@dataclass
+class SeatObserver:
+    """One person's seat watch on a show."""
+
+    watch_id: int
+
+    def update(self, s: Session, show_rows: Optional[list[dict]], released: list[dict]) -> Optional[dict]:
+        """Refresh the card and work out what to email. Returns the email to send, if any."""
+        w = s.get(SeatWatch, self.watch_id)
+        if w is None or not w.active:
+            return None
+        w.last_checked_at = now_ist()
+        w.last_error = None
+        mine_new: list[dict] = []
+        if show_rows is not None:
+            mine = in_classes(show_rows, list(w.seat_classes or []))
+            w.held_rows = [{"area": r["area_label"], "row": r["row"], "free": r["free"], "total": r["total"]}
+                           for r in held_rows(mine)]
+            already = set(w.alerted_rows or [])
+            mine_released = [r for r in in_classes(released, list(w.seat_classes or [])) if row_key(r) not in already]
+            if mine_released:
+                w.alerted_rows = sorted(already | {row_key(r) for r in mine_released})
+                mine_new = mine_released
+        s.add(w)
+        s.commit()
+        s.refresh(w)
+        bus.publish("seat_watch", seat_watch_json(w), user_id=w.user_id)
+        if not mine_new:
+            return None
+        owner = s.get(User, w.user_id)
+        return {"watch": seat_watch_json(w), "rows": mine_new, "to": owner.email if owner else None,
+                "user_id": w.user_id}
+
+
+@dataclass
+class SeatSubject:
+    """One exact show. Checked once; every attached observer is told."""
+
+    source: str
+    venue_id: str
+    session_id: str
+    show_date: date
+    observers: dict[int, SeatObserver] = field(default_factory=dict)
+
+    def attach(self, obs: SeatObserver) -> None:
+        self.observers[obs.watch_id] = obs
+
+    def notify(self, s: Session, show_rows: Optional[list[dict]], released: list[dict]) -> list[dict]:
+        emails = []
+        for obs in self.observers.values():
+            try:
+                mail = obs.update(s, show_rows, released)
+            except Exception:  # noqa: BLE001 - one watch must not block the others
+                log.exception("seat watch %s update failed", obs.watch_id)
+                s.rollback()
+                continue
+            if mail:
+                emails.append(mail)
+        return emails
+
+
+def seat_watch_json(w: SeatWatch) -> dict:
+    return w.model_dump(mode="json")
+
+
+# --------------------------------------------------------------------------- checker
+
+
+class SeatChecker:
+    def __init__(self) -> None:
+        self.budget = MapBudget()
+
+    def subjects(self) -> list[SeatSubject]:
+        """Every followed show, with its active watches attached."""
+        from .payments import is_premium
+        with Session(db.engine) as s:
+            rows = s.exec(select(SeatWatch).where(SeatWatch.active == True)).all()  # noqa: E712
+            owners = {u.id: u for u in s.exec(select(User).where(
+                User.id.in_({w.user_id for w in rows}))).all()} if rows else {}
+            live = []
+            for w in rows:
+                if is_premium(owners.get(w.user_id)):
+                    live.append(w)
+                    continue
+                # Premium ran out: stop the alert, and say why on the card.
+                w.active, w.status, w.last_error = False, "stopped", "Premium ended. Renew to follow shows again."
+                s.add(w)
+                s.commit()
+                bus.publish("seat_watch", seat_watch_json(w), user_id=w.user_id)
+            rows = live
+        by_show: dict[tuple, SeatSubject] = {}
+        for w in rows:
+            key = (w.source, w.venue_id, w.session_id)
+            subj = by_show.setdefault(key, SeatSubject(w.source, w.venue_id, w.session_id, w.show_datetime.date()))
+            subj.attach(SeatObserver(w.id))
+        return list(by_show.values())
+
+    async def run(self) -> int:
+        """Scheduled job: check every followed show once."""
+        if not settings.enable_seat_alerts:
+            return 0
+        n = 0
+        for subj in self.subjects():
+            try:
+                await self.check(subj)
+                n += 1
+            except Exception:  # noqa: BLE001
+                log.exception("seat check failed for %s/%s", subj.venue_id, subj.session_id)
+        return n
+
+    async def check(self, subj: SeatSubject, force_map: bool = False) -> None:
+        from .notify.email import render_seat_release
+        from .notify.service import send_and_log
+
+        adapter = get_adapter(subj.source)
+        if adapter is None or not hasattr(adapter, "cinema_sessions"):
+            return
+        try:
+            shows = await adapter.cinema_sessions(subj.venue_id, subj.show_date)
+        except SourceError as e:
+            self._mark(subj, error=f"Couldn't reach District: {e}")
+            return
+        show = next((x for x in shows if x.session_id == subj.session_id), None)
+        now = now_ist()
+        if show is None:
+            # Gone from the theatre's list: cancelled, moved, or booking closed.
+            self._end(subj, "ended" if subj.show_date < now.date() else "show_gone")
+            return
+        if show.show_datetime <= now:
+            self._end(subj, "ended")
+            return
+
+        counts = {a.code: [a.avail, a.total] for a in show.areas}
+        with Session(db.engine) as s:
+            snap = s.get(SeatSnapshot, (subj.source, subj.venue_id, subj.session_id))
+            if snap is None:
+                snap = SeatSnapshot(source=subj.source, venue_id=subj.venue_id, session_id=subj.session_id,
+                                    show_datetime=show.show_datetime)
+            if counts_jumped(snap.counts, counts, settings.seat_release_min_seats):
+                snap.map_pending = True
+            snap.counts, snap.counts_at = counts, now
+            need_map = force_map or snap.seat_rows is None or snap.map_pending
+            today = now.date()
+            map_rows: Optional[list[dict]] = None
+            released: list[dict] = []
+            if need_map and show_allows_map(snap, today, now) and self.budget.allows():
+                self.budget.spend()
+                try:
+                    rows = [asdict(r) for r in await adapter.seat_map(show)]
+                except SourceError as e:
+                    self.budget.failed(e.blocked)
+                    s.add(snap)
+                    s.commit()
+                    self._mark(subj, error="Couldn't read the seat map right now. Retrying.")
+                    return
+                self.budget.ok()
+                previous = snap.seat_rows
+                if snap.map_calls_day != today:
+                    snap.map_calls_day, snap.map_calls = today, 0
+                snap.map_calls += 1
+                snap.seat_rows, snap.rows_at, snap.map_pending = rows, now, False
+                map_rows = rows
+                if previous is not None:
+                    released = released_rows(previous, rows)
+            s.add(snap)
+            s.commit()
+            emails = subj.notify(s, map_rows if map_rows is not None else snap.seat_rows, released)
+
+        for mail in emails:
+            if mail["to"]:
+                await send_and_log("seat_release", render_seat_release(mail["watch"], mail["rows"], [mail["to"]]),
+                                   user_id=mail["user_id"])
+
+    def _mark(self, subj: SeatSubject, error: Optional[str] = None) -> None:
+        with Session(db.engine) as s:
+            for wid in subj.observers:
+                w = s.get(SeatWatch, wid)
+                if w is None:
+                    continue
+                w.last_checked_at, w.last_error = now_ist(), error
+                s.add(w)
+                s.commit()
+                bus.publish("seat_watch", seat_watch_json(w), user_id=w.user_id)
+
+    def _end(self, subj: SeatSubject, status: str) -> None:
+        with Session(db.engine) as s:
+            for wid in subj.observers:
+                w = s.get(SeatWatch, wid)
+                if w is None:
+                    continue
+                w.active, w.status, w.last_checked_at = False, status, now_ist()
+                s.add(w)
+                s.commit()
+                bus.publish("seat_watch", seat_watch_json(w), user_id=w.user_id)
+
+
+seat_checker = SeatChecker()

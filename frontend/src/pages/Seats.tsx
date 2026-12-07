@@ -1,0 +1,305 @@
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { api, City, fmtAgo, PremiumStatus, SeatShow, SeatWatch, User, Venue } from "../api";
+import { payWithRazorpay } from "../components/Checkout";
+import { CityPicker, MoviePicker, TheatreList } from "../components/Pickers";
+
+/** "Mon, 8 Dec · 8:00 PM" */
+function showTime(iso: string) {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  return `${day} · ${time}`;
+}
+
+const screenLine = (x: { screen: string | null; screen_label: string | null; format: string }) =>
+  [x.screen, x.screen_label, x.format].filter(Boolean).join(" · ");
+
+function statusOf(w: SeatWatch): { text: string; detail: string; tone: "open" | "wait" | "error" | "checking" } {
+  if (w.status === "show_gone")
+    return { text: "Show no longer on District", detail: "It was cancelled or moved. Pick the show again.", tone: "error" };
+  if (w.status === "ended") return { text: "Show has started", detail: "Seat alerts for this show are finished.", tone: "wait" };
+  if (w.status === "stopped") return { text: "Stopped", detail: "You stopped this alert.", tone: "wait" };
+  if (!w.last_checked_at) return { text: "Checking…", detail: "Reading the seat map now.", tone: "checking" };
+  if (w.alerted_rows.length) {
+    const rows = w.alerted_rows.map((k) => k.split(":").slice(1).join(":"));
+    return { text: `Released: ${rows.length === 1 ? "Row" : "Rows"} ${rows.join(", ")}`,
+             detail: "We emailed you. Still watching for more.", tone: "open" };
+  }
+  if (w.held_rows.length)
+    return { text: "Watching held-back rows", detail: "We'll email you the moment one opens up.", tone: "wait" };
+  return { text: "No rows held back right now", detail: "We'll email you if a held-back row opens up.", tone: "wait" };
+}
+
+export function SeatAlerts({
+  user,
+  watches,
+  onChange,
+  onDelete,
+  onAdd,
+  onUser,
+}: {
+  onUser: (u: User) => void;
+  user: User;
+  watches: SeatWatch[];
+  onChange: (w: SeatWatch) => void;
+  onDelete: (id: number) => void;
+  onAdd: () => void;
+}) {
+  if (!user.premium) return <Upgrade onUser={onUser} />;
+  const active = watches.filter((w) => w.active).length;
+  const until = user.premium_until ? new Date(user.premium_until) : null;
+  return (
+    <div className="seat-alerts">
+      <div className="section-bar">
+        <p>
+          {watches.length ? `${active} active seat alert${active === 1 ? "" : "s"}.` : "No seat alerts yet."}
+          {until && until > new Date() && (
+            <span className="muted"> Premium until {until.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.</span>
+          )}
+        </p>
+        <button className="btn-black" onClick={onAdd}>Follow a show</button>
+      </div>
+      <div className="seat-cards">
+        {watches.map((w) => {
+          const st = statusOf(w);
+          return (
+            <article key={w.id} className={`seat-card ${w.active ? "" : "paused"}`}>
+              <div className="seat-card-head">
+                <span className={`chip-status tone-${st.tone}`}>{w.active ? "Premium" : "Finished"}</span>
+                <span className="muted small">{w.last_checked_at ? `Checked ${fmtAgo(w.last_checked_at)}` : ""}</span>
+              </div>
+              <h3 className="seat-movie">{w.movie_name}</h3>
+              <p className={`poster-status tone-${st.tone}`}>{st.text}</p>
+              <p className="poster-detail">{st.detail}</p>
+              {w.last_error && w.active && <p className="hint warn">{w.last_error}</p>}
+              <dl className="poster-facts">
+                <div><dt>Theatre</dt><dd>{w.venue_name}</dd></div>
+                <div><dt>Screen</dt><dd>{screenLine(w)}</dd></div>
+                <div><dt>Show</dt><dd>{showTime(w.show_datetime)}</dd></div>
+                <div><dt>Language</dt><dd>{w.language || "As listed"}</dd></div>
+                <div><dt>Classes</dt><dd>{w.seat_classes.length ? w.seat_classes.join(", ") : "All classes"}</dd></div>
+              </dl>
+              {w.held_rows.length > 0 && (
+                <div className="row-strip" aria-label="Rows held back">
+                  {w.held_rows.map((r) => (
+                    <span key={`${r.area}${r.row}`} className="row-chip" title={`${r.area} row ${r.row}`}>
+                      {r.row}
+                      <em>{r.free}/{r.total}</em>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="text-actions">
+                {w.booking_url && w.active && (
+                  <a className="btn-black small" href={w.booking_url} target="_blank" rel="noreferrer">Seats on District</a>
+                )}
+                {w.active && <button onClick={() => api.stopSeatWatch(w.id).then(onChange)}>Stop</button>}
+                <button
+                  onClick={() => {
+                    if (confirm(`Delete the seat alert for ${w.movie_name}?`))
+                      api.deleteSeatWatch(w.id).then(() => onDelete(w.id));
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Not premium yet: what it is, and paying for it with Razorpay. */
+function Upgrade({ onUser }: { onUser: (u: User) => void }) {
+  const [st, setSt] = useState<PremiumStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.premium().then(setSt).catch(() => setSt(null));
+  }, []);
+
+  async function pay() {
+    setError(null);
+    setBusy(true);
+    try {
+      const order = await api.premiumOrder();
+      const done = await payWithRazorpay(order);
+      if (!done) return; // closed the window: nothing charged
+      // Only the server's check of Razorpay's signature unlocks premium.
+      await api.verifyPremium(done);
+      onUser(await api.me());
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="premium-box">
+      <span className="chip-status tone-open">Premium</span>
+      <h2 className="sub">Know the moment held-back seats are released</h2>
+      <p className="lead">
+        Theatres often keep whole rows of a show back and release them later, sometimes minutes before it starts.
+        Pick one exact show (movie, theatre, screen and time) and we'll email you the moment a held-back row opens
+        up, with the row letters.
+      </p>
+      <ul className="premium-points">
+        <li>Follow up to 3 shows at a time</li>
+        <li>An email the moment a held-back row opens, naming the rows</li>
+        <li>A link straight to the show's seat page on District</li>
+      </ul>
+      {st?.can_pay ? (
+        <>
+          <button className="btn-black" disabled={busy} onClick={pay}>
+            {busy ? "Opening payment…" : `Unlock Premium · ₹${st.price_inr} for ${st.days} days`}
+          </button>
+          <p className="fine">Secure payment by Razorpay. One-time payment, no auto-renewal.</p>
+        </>
+      ) : (
+        <p className="lead muted">{st ? "Payments open soon." : "Loading…"}</p>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/** Movie, date, theatre, then one exact show: every part fixed, nothing left to guess. */
+export function SeatForm({ onCreated }: { onCreated: (w: SeatWatch) => void }) {
+  const source = "district";
+  const [cities, setCities] = useState<City[]>([]);
+  const [city, setCity] = useState("");
+  const [movie, setMovie] = useState<{ id: string; name: string } | null>(null);
+  const [day, setDay] = useState("");
+  const [venues, setVenues] = useState<Venue[]>([]);
+  const [venuesLoading, setVenuesLoading] = useState(false);
+  const [venueId, setVenueId] = useState("");
+  const [shows, setShows] = useState<SeatShow[] | null>(null);
+  const [showsLoading, setShowsLoading] = useState(false);
+  const [sessionId, setSessionId] = useState("");
+  const [classes, setClasses] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+  useEffect(() => {
+    api.cities(source).then(setCities).catch(() => setCities([]));
+  }, []);
+
+  useEffect(() => {
+    setMovie(null);
+    setVenueId("");
+    setVenues([]);
+    if (!city) return;
+    let live = true;
+    setVenuesLoading(true);
+    api
+      .venues(source, city)
+      .then((v) => live && setVenues(v))
+      .finally(() => live && setVenuesLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [city]);
+
+  useEffect(() => {
+    setShows(null);
+    setSessionId("");
+    setClasses([]);
+    if (!movie || !venueId || !day) return;
+    let live = true;
+    setShowsLoading(true);
+    api
+      .seatShows(movie.id, venueId, day)
+      .then((s) => live && setShows(s))
+      .catch((e: Error) => live && setError(e.message))
+      .finally(() => live && setShowsLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [movie?.id, venueId, day]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const show = useMemo(() => shows?.find((s) => s.session_id === sessionId) ?? null, [shows, sessionId]);
+  const cityName = cities.find((c) => c.code === city)?.name;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!city || !movie || !day || !venueId) return setError("Choose the city, movie, date and theatre.");
+    if (!show) return setError("Choose the exact show.");
+    setSaving(true);
+    try {
+      onCreated(await api.createSeatWatch({ city_code: city, city_name: cityName, movie_id: movie.id,
+                                            venue_id: venueId, day, session_id: show.session_id, seat_classes: classes }));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="add-form" onSubmit={submit}>
+      <p className="hint source-note">
+        Pick one exact show. Its movie, theatre, screen and time are all fixed, so the alert is about that show only.
+      </p>
+      <CityPicker cities={cities} value={city} onChange={setCity} />
+      <MoviePicker source={source} city={city} value={movie} onPick={setMovie} />
+      <label>
+        Date (required)
+        <input type="date" value={day} min={today} required onChange={(e) => setDay(e.target.value)} />
+      </label>
+      <fieldset>
+        <legend>Theatre in {cityName ?? "this city"} (required)</legend>
+        {!city ? (
+          <span className="hint">Enter the city to see its theatres.</span>
+        ) : (
+          <TheatreList venues={venues} loading={venuesLoading} selected={venueId ? [venueId] : []}
+            onToggle={(id) => setVenueId(id === venueId ? "" : id)} sourceLabel="District" single />
+        )}
+      </fieldset>
+      <fieldset>
+        <legend>Show (required)</legend>
+        {!movie || !venueId || !day ? (
+          <span className="hint">Pick the movie, date and theatre to see its shows.</span>
+        ) : showsLoading ? (
+          <span className="hint">Loading shows…</span>
+        ) : !shows?.length ? (
+          <span className="hint">No upcoming shows of this movie at this theatre on that date.</span>
+        ) : (
+          <div className="show-picks">
+            {shows.map((s) => (
+              <button type="button" key={s.session_id} aria-pressed={s.session_id === sessionId}
+                className={`show-pick ${s.session_id === sessionId ? "on" : ""}`}
+                onClick={() => { setSessionId(s.session_id); setClasses([]); }}>
+                <strong>{new Date(s.show_datetime).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</strong>
+                <span>{screenLine(s)}</span>
+                <small>{[s.language, s.free != null && s.total ? `${s.free}/${s.total} free` : null].filter(Boolean).join(" · ")}</small>
+              </button>
+            ))}
+          </div>
+        )}
+      </fieldset>
+      {show && show.classes.length > 0 && (
+        <fieldset>
+          <legend>Seat classes</legend>
+          <div className="chips">
+            {show.classes.map((c) => (
+              <button type="button" key={c.code} className={classes.includes(c.label) ? "chip on" : "chip"}
+                aria-pressed={classes.includes(c.label)}
+                onClick={() => setClasses(classes.includes(c.label) ? classes.filter((x) => x !== c.label) : [...classes, c.label])}>
+                {c.label}
+                <em className="chip-sub">{c.free}/{c.total} free</em>
+              </button>
+            ))}
+          </div>
+          <span className="hint">Leave all off to hear about every class.</span>
+        </fieldset>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn-black" disabled={saving}>{saving ? "Reading the seat map…" : "Follow this show"}</button>
+    </form>
+  );
+}

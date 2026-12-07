@@ -114,3 +114,16 @@ async def test_empty_recipient_list_is_rejected():
     sender = _sender(lambda req: pytest.fail("must not call the provider"))
     with pytest.raises(ValueError, match="no recipients"):
         await sender.send(EmailMessage("s", "h", "t"))
+
+
+def test_tickets_opened_email_names_the_theatre():
+    from datetime import datetime
+    from app.models import ShowEvent
+    from app.notify.email import render_digest
+    ev = ShowEvent(id=1, dedupe_key="k", user_id=1, kind="booking_opened", source="district", city_code="chennai",
+                   movie_id="MV207332", movie_name="Dune: Part Three", venue_id="1022274",
+                   venue_name="PVR Palazzo, The Nexus Vijaya Mall, Chennai", show_datetime=datetime(2026, 12, 16),
+                   booking_url="https://www.district.in/x", confidence="confirmed")
+    msg = render_digest([ev], ["a@example.com"], "Chennai")
+    assert "at PVR Palazzo, The Nexus Vijaya Mall, Chennai" in msg.subject
+    assert "PVR Palazzo, The Nexus Vijaya Mall, Chennai" in msg.html and "PVR Palazzo" in msg.text

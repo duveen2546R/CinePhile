@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from .api import auth, events, sources, watches
+from .api import auth, events, premium, seats, sources, watches
 from .config import ROOT_DIR, settings
 from .db import init_db
 from .scheduler import poller
@@ -32,7 +32,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth.router, watches.router, events.router, sources.router):
+for r in (auth.router, watches.router, events.router, sources.router, seats.router, premium.router):
     app.include_router(r, prefix="/api")
 
 

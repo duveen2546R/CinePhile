@@ -30,8 +30,10 @@ import html
 import json
 import logging
 import re
+import random
 import time
-from dataclasses import replace
+import uuid
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Optional
 
@@ -240,6 +242,128 @@ def parse_cinema_day(page: str, cinema_id: str, *, booking_url: str) -> tuple[se
     return dates, shows
 
 
+# --------------------------------------------------------------------------- shows & seats
+
+
+@dataclass(frozen=True)
+class SeatArea:
+    """A seat class of one show, e.g. ELITE: 424 of 449 free."""
+
+    code: str
+    label: str
+    avail: int
+    total: int
+    price: Optional[float] = None
+
+
+@dataclass(frozen=True)
+class ShowSession:
+    """One exact show: movie + theatre + screen + time. Everything the seat map needs."""
+
+    session_id: str          # District's sid, e.g. "42236"
+    cinema_id: str
+    provider_id: str         # pid
+    movie_code: str          # mid, e.g. "OBDX1Z"
+    format_id: str           # fid / mcd, used in the seat-layout URL
+    content_id: str          # 168832 -> movie_id "MV168832"
+    movie_name: str
+    venue_name: str
+    show_datetime: datetime
+    screen: Optional[str]
+    screen_label: Optional[str]
+    format: str
+    language: Optional[str]
+    enc_session_id: Optional[str] = None
+    areas: tuple[SeatArea, ...] = ()
+    avail: Optional[int] = None
+    total: Optional[int] = None
+
+    @property
+    def movie_id(self) -> str:
+        return f"MV{self.content_id}"
+
+    def booking_url(self) -> str:
+        """District's own seat page for this show (where people book)."""
+        if not self.enc_session_id:
+            return f"{BASE_URL}/movies/cinema-CD{self.cinema_id}"
+        return (f"{BASE_URL}/movies/seat-layout/{self.format_id}?encsessionid={self.enc_session_id}"
+                f"&fromdate={self.show_datetime.date().isoformat()}&freeseating=false&fromsessions=true"
+                f"&type=CINEMAS&contentid={self.content_id}")
+
+
+@dataclass(frozen=True)
+class SeatRow:
+    """One row of one seat class: how many seats are free right now."""
+
+    area: str      # seat class code, e.g. "EL"
+    area_label: str
+    row: str       # row letter as printed in the hall, e.g. "A"
+    free: int
+    total: int
+
+    @property
+    def taken(self) -> int:
+        return self.total - self.free
+
+
+def parse_cinema_sessions(page: str, cinema_id: str) -> list[ShowSession]:
+    """Every show on a (dated) theatre page, with its seat classes and the ids the
+    seat map needs."""
+    c = _cinema_state(page, cinema_id)
+    meta = c.get("meta") or {}
+    cname = (meta.get("cinema") or {}).get("name") or str(cinema_id)
+    names = {str(x.get("contentId")): x.get("name") for x in (meta.get("groupedMovies") or []) + (meta.get("movies") or [])
+             if x.get("contentId")}
+    out: list[ShowSession] = []
+    for s in _cinema_sessions(c):
+        try:
+            when = datetime.fromisoformat((s.get("showTimeLocal") or "")[:19])
+        except ValueError:
+            continue
+        sid, content = str(s.get("sid") or ""), str(s.get("contentId") or "")
+        if not sid or not content:
+            continue
+        areas = []
+        for a in s.get("areas") or []:
+            try:
+                areas.append(SeatArea(code=str(a.get("code") or a.get("label") or "?"),
+                                      label=str(a.get("label") or a.get("code") or "Seats"),
+                                      avail=int(a.get("sAvail") or 0), total=int(a.get("sTotal") or 0),
+                                      price=float(a["price"]) if a.get("price") is not None else None))
+            except (TypeError, ValueError):
+                continue
+        out.append(ShowSession(
+            session_id=sid, cinema_id=str(s.get("cid") or cinema_id), provider_id=str(s.get("pid") or ""),
+            movie_code=str(s.get("mid") or ""), format_id=str(s.get("fid") or s.get("mcd") or ""),
+            content_id=content, movie_name=names.get(content) or f"MV{content}", venue_name=cname,
+            show_datetime=when, screen=" ".join((s.get("audi") or "").split()) or None,
+            screen_label=_premium_label(s), format=(s.get("scrnFmt") or "2D").strip(),
+            language=s.get("lang") or s.get("languageLabel"), enc_session_id=s.get("encSessionId"),
+            areas=tuple(areas),
+            avail=s.get("avail") if isinstance(s.get("avail"), int) else None,
+            total=s.get("total") if isinstance(s.get("total"), int) else None,
+        ))
+    return out
+
+
+def parse_seat_layout(data: dict) -> list[SeatRow]:
+    """Rows of a show's seat map (District's select-seat answer). A seat is free when its
+    SeatStatus is "0"; anything else (sold, held back, blocked) is taken."""
+    rows: list[SeatRow] = []
+    areas = ((data.get("seatLayout") or {}).get("colAreas") or {}).get("objArea") or []
+    for area in areas:
+        code = str(area.get("AreaCode") or area.get("AreaDesc") or "?")
+        label = str(area.get("AreaDesc") or code)
+        for r in area.get("objRow") or []:
+            seats = [x for x in (r.get("objSeat") or []) if isinstance(x, dict)]
+            if not seats:
+                continue
+            name = str(r.get("PhyRowId") or r.get("GridRowId") or "?").strip()
+            free = sum(1 for x in seats if str(x.get("SeatStatus")) == "0")
+            rows.append(SeatRow(area=code, area_label=label, row=name, free=free, total=len(seats)))
+    return rows
+
+
 def _premium_label(s: dict[str, Any]) -> Optional[str]:
     """District's name for a premium screen ("BIGPIX", "INSIGNIA", "IMAX"), if any."""
     label = " ".join(str(s.get("premiumLabel") or "").split())
@@ -350,6 +474,9 @@ class DistrictAdapter:
         self._movies: dict[str, tuple[float, list[Movie]]] = {}
         self._cinemas: dict[str, tuple[float, tuple[set, set[str]]]] = {}
         self._cinema_days: dict[tuple[str, str], tuple[float, tuple[set, list[Show]]]] = {}
+        self._day_sessions: dict[tuple[str, str], list[ShowSession]] = {}
+        self._guest_token = (f"{int(time.time() * 1000)}_{random.randint(10**17, 10**18 - 1)}_"
+                             f"{''.join(random.choices('abcdefghijklmnopqrstuvwxyz0123456789', k=10))}")
         self._first_pages: dict[str, tuple[float, tuple[set, list[Show]]]] = {}
 
     async def _get(self, url: str, *, dated_theatre_page: bool = False,
@@ -557,8 +684,50 @@ class DistrictAdapter:
         page_url = f"{BASE_URL}/movies/cinema-CD{cinema_id}"
         status, page = await self._get(f"{page_url}?fromdate={day.isoformat()}", dated_theatre_page=True)
         result = (parse_cinema_day(page, cinema_id, booking_url=page_url) if status == 200 else (set(), []))
+        self._day_sessions[key] = parse_cinema_sessions(page, cinema_id) if status == 200 else []
         self._cinema_days[key] = (time.monotonic(), result)
         return result
+
+    async def cinema_sessions(self, cinema_id: str, day) -> list[ShowSession]:
+        """Every show at a theatre on `day`, with seat classes. Shares the 10 s theatre-page
+        cache with the watch checks, so it costs nothing extra when they run."""
+        await self.cinema_day(cinema_id, day)
+        return self._day_sessions.get((str(cinema_id), day.isoformat()), [])
+
+    async def seat_map(self, show: ShowSession) -> list[SeatRow]:
+        """Row-by-row seats of one show, from District's booking service (select-seat).
+
+        Each call opens a short-lived checkout session on District's side, so callers must
+        keep this rare: the seat-alert checker only calls it when seat counts jump, and caps
+        calls per show and per hour (see app/seats.py)."""
+        url = (f"{BASE_URL}/gw/consumer/movies/v1/select-seat"
+               "?version=3&site_id=1&channel=mweb&child_site_id=1&platform=district")
+        body = {"cinemaId": int(show.cinema_id), "sessionId": show.session_id,
+                "providerId": int(show.provider_id) if show.provider_id.isdigit() else show.provider_id,
+                "screenOnTop": True, "freeSeating": "false", "screenFormat": show.format,
+                "moviecode": show.movie_code, "config": {"socialDistancing": 1}, "retrieve": False,
+                "contentId": show.content_id}
+        headers = {"Accept": "application/json", "Content-Type": "application/json; charset=utf-8",
+                   "api_source": "district", "paytmcinemaid": str(show.cinema_id), "x-app-type": "ed_mweb",
+                   "x-guest-token": self._guest_token, "x-request-id": str(uuid.uuid4()),
+                   "x-trace-id": str(uuid.uuid4()), "Origin": BASE_URL, "Referer": show.booking_url()}
+        async with self.throttle:
+            try:
+                r = await self.client.post(url, json=body, headers=headers)
+            except httpx.HTTPError as e:
+                raise SourceError(f"network error: {e.__class__.__name__}: {e}") from e
+        if r.status_code in (403, 429, 503):
+            raise SourceError(f"District refused the seat map (HTTP {r.status_code})",
+                              status_code=r.status_code, blocked=True)
+        if r.status_code >= 400:
+            raise SourceError(f"HTTP {r.status_code} from District's seat map", status_code=r.status_code)
+        try:
+            rows = parse_seat_layout(r.json())
+        except ValueError as e:
+            raise SourceError("District's seat map was not JSON") from e
+        if not rows:
+            raise SourceError("District's seat map had no seats (layout changed?)")
+        return rows
 
     async def theatre_options(self, cinema_id: str) -> tuple[list[dict], list[str], Optional[str]]:
         """(screens, languages, theatre name) at a theatre, from its own page (first open date)."""

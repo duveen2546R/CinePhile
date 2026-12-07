@@ -29,6 +29,8 @@ class User(SQLModel, table=True):
     email: str = Field(index=True, unique=True)  # stored lower-cased
     name: str
     password_hash: str
+    premium: bool = False  # manual premium override (scripts/set_premium.py)
+    premium_until: Optional[NaiveDatetime] = None  # paid premium (Razorpay), valid until then
     created_at: NaiveDatetime = Field(default_factory=now_ist)
 
 
@@ -42,6 +44,72 @@ class AuthSession(SQLModel, table=True):
     user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
     created_at: NaiveDatetime = Field(default_factory=now_ist)
     expires_at: NaiveDatetime
+
+
+class PremiumPayment(SQLModel, table=True):
+    """One Razorpay order for premium. Paid once its signature (or webhook) checks out."""
+
+    __tablename__ = "premium_payments"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    order_id: str = Field(unique=True)
+    payment_id: Optional[str] = None
+    amount: int  # paise
+    currency: str = "INR"
+    days: int
+    status: str = "created"  # created / paid / failed
+    created_at: NaiveDatetime = Field(default_factory=now_ist)
+    paid_at: Optional[NaiveDatetime] = None
+
+
+class SeatWatch(SQLModel, table=True):
+    """Premium: one person following one exact show for released seats (app/seats.py)."""
+
+    __tablename__ = "seat_watches"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    source: str = "district"
+    city_code: str
+    city_name: Optional[str] = None
+    movie_id: str
+    movie_name: str
+    venue_id: str
+    venue_name: str
+    session_id: str
+    show_datetime: NaiveDatetime
+    screen: Optional[str] = None
+    screen_label: Optional[str] = None
+    format: str
+    language: Optional[str] = None
+    booking_url: Optional[str] = None
+    seat_classes: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    active: bool = True
+    status: str = "watching"  # watching / show_gone / ended / stopped
+    held_rows: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    alerted_rows: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    last_checked_at: Optional[NaiveDatetime] = None
+    last_error: Optional[str] = None
+    created_at: NaiveDatetime = Field(default_factory=now_ist)
+
+
+class SeatSnapshot(SQLModel, table=True):
+    """The latest seat picture of one show, shared by everyone following it."""
+
+    __tablename__ = "seat_snapshots"
+
+    source: str = Field(primary_key=True)
+    venue_id: str = Field(primary_key=True)
+    session_id: str = Field(primary_key=True)
+    show_datetime: NaiveDatetime
+    counts: Optional[dict[str, list[int]]] = Field(default=None, sa_column=Column(NullableJSONType, nullable=True))
+    counts_at: Optional[NaiveDatetime] = None
+    seat_rows: Optional[list[dict[str, Any]]] = Field(default=None, sa_column=Column(NullableJSONType, nullable=True))
+    rows_at: Optional[NaiveDatetime] = None
+    map_pending: bool = False
+    map_calls_day: Optional[date] = None
+    map_calls: int = 0
 
 
 class PasswordReset(SQLModel, table=True):

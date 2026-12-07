@@ -246,6 +246,8 @@ def _opened_block(e: ShowEvent, where: str, already: bool) -> str:
         f'{_chip(label, light=not likely)}'
         f'<div style="font-size:34px;line-height:1.02;font-weight:500;color:{FG};letter-spacing:-1.4px;padding:22px 0 6px;">'
         f'{_e(e.movie_name)} <span style="color:{MUTED};font-weight:300;">&rarr;</span></div>'
+        + (f'<div style="font-size:17px;color:{FG};letter-spacing:-0.2px;padding-bottom:2px;">{_e(e.venue_name)}</div>'
+           if e.venue_name else "")
         + (f'<div style="font-size:18px;color:{MUTED};letter-spacing:-0.2px;">{_e(when)}{_e(where)}</div>'
            if when or where else "")
         + (f'<div style="font-size:14px;color:{SOFT};padding-top:12px;line-height:1.45;">{_e(note)}</div>' if note else "")
@@ -308,7 +310,8 @@ def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None 
             subject = (f"🎟️ {label}: {s.movie_name} – {s.format} at {s.venue_name}, "
                        f"{s.show_datetime:%a %d %b %I:%M %p}")
         else:
-            subject = f"🎟️ {label}: {movie}{where}{on(opened[0])}"
+            place = f" at {opened[0].venue_name}" if opened[0].venue_name else where
+            subject = f"🎟️ {label}: {movie}{place}{on(opened[0])}"
         headline = f"{_e(movie)}{_e(on(opened[0]))} is {_accent('open.')}"
     elif len(shows) == 1 and len(movies) == 1:
         s = shows[0]
@@ -324,7 +327,8 @@ def render_digest(events: list[ShowEvent], to: list[str], city_name: str | None 
     text_lines: list[str] = []
     for e in opened:
         head = "MOVIE BOOKING UNCONFIRMED" if e.confidence == "likely" else "BOOKINGS OPEN"
-        text_lines.append(f"{head}: {e.movie_name}{where}{on(e)} {e.booking_url or ''}{maybe(e)}".strip())
+        place = f" at {e.venue_name}" if e.venue_name else where
+        text_lines.append(f"{head}: {e.movie_name}{place}{on(e)} {e.booking_url or ''}{maybe(e)}".strip())
     by_venue: dict[str, list[ShowEvent]] = defaultdict(list)
     for s in shows:
         by_venue[f"{s.movie_name} @ {s.venue_name}"].append(s)
@@ -429,3 +433,41 @@ def render_password_reset(name: str, to: str, link: str, minutes: int) -> EmailM
                 "and nobody can change it without this link."),
     )
     return EmailMessage("Reset your Cinephile password", html_body, text, [to])
+
+
+def render_seat_release(watch: dict, rows: list[dict], to: list[str]) -> EmailMessage:
+    """Premium: held-back rows of one exact show were released."""
+    names = [r["row"] for r in rows]
+    which = ("Row " if len(names) == 1 else "Rows ") + ", ".join(names)
+    freed = sum(int(r["free"]) for r in rows)
+    when = datetime.fromisoformat(watch["show_datetime"])
+    show_line = f"{when:%a %d %b}, {when:%I:%M %p}".replace(" 0", " ")
+    screen = " ".join(x for x in (watch.get("screen"), f"({watch['screen_label']})" if watch.get("screen_label") else None,
+                                  watch.get("format")) if x)
+    subject = f"🎟️ {which} released: {watch['movie_name']} · {watch['venue_name']} · {show_line}"
+    detail_rows = "".join(
+        f'<tr><td style="border-top:1px solid {LINE};padding:10px 0;font-family:{SANS};font-size:16px;color:{FG};">'
+        f'{_e(r["area_label"])} · Row {_e(r["row"])}</td>'
+        f'<td align="right" style="border-top:1px solid {LINE};padding:10px 0;font-family:{SANS};font-size:15px;color:{SOFT};">'
+        f'{int(r["free"])} of {int(r["total"])} seats free</td></tr>' for r in rows)
+    body = (
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px;">'
+        f'<tr><td bgcolor="{SURFACE}" style="background:{SURFACE};border-radius:8px;padding:22px;font-family:{SANS};">'
+        f'{_chip("Seats released", light=True)}'
+        f'<div style="font-size:30px;line-height:1.05;font-weight:500;color:{FG};letter-spacing:-1.2px;padding:20px 0 6px;">'
+        f'{_e(watch["movie_name"])}</div>'
+        f'<div style="font-size:16px;color:{SOFT};line-height:1.5;">{_e(watch["venue_name"])}<br>{_e(screen)}<br>'
+        f'{_e(show_line)}{" · " + _e(watch["language"]) if watch.get("language") else ""}</div>'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">{detail_rows}</table>'
+        + ('<div style="padding-top:22px;">' + _button("Pick your seats on District", watch["booking_url"]) + "</div>"
+           if watch.get("booking_url") else "")
+        + "</td></tr></table>"
+        + _p("Released seats go fast. They were held back by the theatre until now; other people get them too.", 15)
+    )
+    text = (f"{which} released for {watch['movie_name']} at {watch['venue_name']}, {screen}, {show_line}.\n"
+            + "\n".join(f"  {r['area_label']} row {r['row']}: {r['free']} of {r['total']} seats free" for r in rows)
+            + f"\n\nBook: {watch.get('booking_url') or ''}\n\nManage your alerts: {settings.app_url}")
+    html_body = _layout(preheader=f"{freed} seats just opened up in {which.lower()}.", kicker="Premium · seat alert",
+                        headline=f"{_e(which)} just {_accent('opened up.')}", body=body,
+                        footer=_footer("You're getting this because you follow this show's seats on Cinephile."))
+    return EmailMessage(subject, html_body, text, to)
