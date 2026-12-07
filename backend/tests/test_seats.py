@@ -356,3 +356,23 @@ def test_rows_found_later_update_the_card_without_a_second_email(district, sende
         assert [(r["kind"], r["row"]) for r in card["rows"]] == [("row", "A")]   # row letters replace the count
     finally:
         c.__exit__(None, None, None)
+
+
+def test_card_says_whether_the_seat_map_was_ever_read(district, sender):
+    asha = _client()
+    try:
+        district.map_refused = True
+        w = asha.post("/api/seat-watches", json=_body(district)).json()
+        assert w["map_read"] is False            # card: "Watching seat counts"
+    finally:
+        asha.__exit__(None, None, None)
+    bob = _client(email="bob@example.com")
+    try:
+        district.map_refused = False
+        from app.seats import seat_checker
+        seat_checker.budget.ok()                 # end the backoff the refusal started
+        w = bob.post("/api/seat-watches", json=_body(district)).json()
+        assert w["map_read"] is True
+        assert bob.get("/api/seat-watches").json()[0]["map_read"] is True
+    finally:
+        bob.__exit__(None, None, None)

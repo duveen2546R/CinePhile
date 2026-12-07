@@ -169,6 +169,8 @@ export type SeatWatch = {
   status: "watching" | "show_gone" | "ended" | "stopped";
   held_rows: HeldRow[];
   alerted_rows: string[];
+  /** The show's seat map has been read at least once (else only seat counts are watched). */
+  map_read?: boolean;
   released_rows?: { kind?: "row" | "count"; area: string; area_label?: string; row?: string; gained?: number }[];
   last_checked_at: string | null;
   last_error: string | null;

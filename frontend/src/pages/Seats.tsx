@@ -31,6 +31,8 @@ function statusOf(w: SeatWatch): { text: string; detail: string; tone: "open" | 
     return { text: `Released: ${rows.length === 1 ? "Row" : "Rows"} ${rows.join(", ")}`,
              detail: "We emailed you. Still watching for more.", tone: "open" };
   }
+  if (w.map_read === false)
+    return { text: "Watching seat counts", detail: "We'll email you if seats suddenly open up.", tone: "wait" };
   if (w.held_rows.length)
     return { text: "Watching held-back rows", detail: "We'll email you the moment one opens up.", tone: "wait" };
   return { text: "No rows held back right now", detail: "We'll email you if a held-back row opens up.", tone: "wait" };
@@ -53,6 +55,24 @@ export function SeatAlerts({
 }) {
   if (!user.premium) return <Upgrade onUser={onUser} />;
   const active = watches.filter((w) => w.active).length;
+  // Movie posters from each city's stored movie list (our database), as on watch cards.
+  const [posters, setPosters] = useState<Record<string, Record<string, string>>>({});
+  const cityKeys = useMemo(() => [...new Set(watches.map((w) => w.city_code))].sort().join(","), [watches]);
+  useEffect(() => {
+    for (const city of cityKeys ? cityKeys.split(",") : []) {
+      if (posters[city]) continue;
+      api
+        .movieList("district", city)
+        .then((r) =>
+          setPosters((cur) => ({
+            ...cur,
+            [city]: Object.fromEntries(r.movies.filter((m) => m.poster).map((m) => [m.id, m.poster as string])),
+          })),
+        )
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cityKeys]);
   const until = user.premium_until ? new Date(user.premium_until) : null;
   return (
     <div className="seat-alerts">
@@ -68,8 +88,13 @@ export function SeatAlerts({
       <div className="seat-cards">
         {watches.map((w) => {
           const st = statusOf(w);
+          const poster = posters[w.city_code]?.[w.movie_id];
           return (
-            <article key={w.id} className={`seat-card ${w.active ? "" : "paused"}`}>
+            <article
+              key={w.id}
+              className={`seat-card${w.active ? "" : " paused"}${poster ? " has-art" : ""}`}
+              style={poster ? ({ "--art": `url("${poster.replace(/"/g, "%22")}")` } as React.CSSProperties) : undefined}
+            >
               <div className="seat-card-head">
                 <span className={`chip-status tone-${st.tone}`}>{w.active ? "Premium" : "Finished"}</span>
                 <span className="muted small">{w.last_checked_at ? `Checked ${fmtAgo(w.last_checked_at)}` : ""}</span>
@@ -85,16 +110,6 @@ export function SeatAlerts({
                 <div><dt>Language</dt><dd>{w.language || "As listed"}</dd></div>
                 <div><dt>Classes</dt><dd>{w.seat_classes.length ? w.seat_classes.join(", ") : "All classes"}</dd></div>
               </dl>
-              {w.held_rows.length > 0 && (
-                <div className="row-strip" aria-label="Rows held back">
-                  {w.held_rows.map((r) => (
-                    <span key={`${r.area}${r.row}`} className="row-chip" title={`${r.area} row ${r.row}`}>
-                      {r.row}
-                      <em>{r.free}/{r.total}</em>
-                    </span>
-                  ))}
-                </div>
-              )}
               <div className="text-actions">
                 {w.booking_url && w.active && (
                   <a className="btn-black small" href={w.booking_url} target="_blank" rel="noreferrer">Seats on District</a>

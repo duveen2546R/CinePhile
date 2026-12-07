@@ -415,12 +415,14 @@ select option { background: var(--surface); color: var(--fg); }
 .seat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 24px; }
 .seat-card { background: var(--surface); border-radius: var(--radius); padding: 20px; display: grid; gap: 4px; align-content: start; }
 .seat-card.paused { opacity: 0.6; }
+/* Premium cards: the movie's poster as a dim backdrop, fading into the card so text stays readable. */
+.seat-card.has-art { position: relative; isolation: isolate; overflow: hidden; }
+.seat-card.has-art::before { content: ""; position: absolute; inset: 0; z-index: -2;
+  background: var(--art) center 20% / cover no-repeat; filter: blur(2px) saturate(1.1); transform: scale(1.04); }
+.seat-card.has-art::after { content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(180deg, rgba(10,10,10,.55) 0%, rgba(10,10,10,.82) 38%, var(--surface) 78%); }
 .seat-card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .seat-movie { font-size: 26px; font-weight: 500; letter-spacing: -0.03em; line-height: 1.05; }
-.row-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.row-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 10px; border-radius: 6px;
-  background: var(--surface-2); font-size: 14px; font-weight: 600; }
-.row-chip em { font-style: normal; font-weight: 400; font-size: 12px; color: var(--muted); }
 .text-actions .btn-black.small { height: 34px; padding: 0 14px; font-size: 12.5px; }
 .show-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .show-pick { display: grid; gap: 2px; text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line);

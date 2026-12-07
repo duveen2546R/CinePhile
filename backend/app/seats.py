@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Optional
 
+from sqlalchemy.orm import object_session
 from sqlmodel import Session, select
 
 from . import db
@@ -240,7 +241,16 @@ class SeatSubject:
 
 
 def seat_watch_json(w: SeatWatch) -> dict:
-    return w.model_dump(mode="json")
+    """The card's data, plus `map_read`: whether this show's seat map has ever been read
+    (if not, rows can't be known yet and we're watching the seat counts only)."""
+    key = (w.source, w.venue_id, w.session_id)
+    s = object_session(w)
+    if s is not None:
+        snap = s.get(SeatSnapshot, key)
+    else:
+        with Session(db.engine) as fresh:
+            snap = fresh.get(SeatSnapshot, key)
+    return {**w.model_dump(mode="json"), "map_read": bool(snap and snap.seat_rows is not None)}
 
 
 # --------------------------------------------------------------------------- checker
