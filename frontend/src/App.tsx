@@ -313,8 +313,8 @@ function Home({
               <div>
                 <h1 className="view-title">Your <em>history</em></h1>
                 <p className="view-sub">
-                  Every finished watch, newest first: tickets opened, or the date passed without them opening.
-                  Watch again follows the same show once more.
+                  A record of your finished watches, newest first: tickets opened, or the date passed without
+                  them opening.
                 </p>
               </div>
             </div>

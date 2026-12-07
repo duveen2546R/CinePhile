@@ -30,12 +30,6 @@ function watchDate(w: Watch) {
   return dateRange(w) || "Any date";
 }
 
-/** The watch's last date is before today (IST): it can't be watched again. */
-function datePassed(w: Watch) {
-  const last = w.date_to || w.date_from;
-  return !!last && last < new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-}
-
 /** Screens picked at one theatre, e.g. ["SCREEN 1", "LASER 4"]. Empty = any screen. */
 function screensAt(w: Watch, venueId: string) {
   return w.screens.filter((k) => k.split(":")[0] === venueId).map((k) => k.split(":").slice(1).join(":"));
@@ -278,36 +272,36 @@ export function Posters({
                   : `Checked ${fmtAgo(w.last_polled_at)}`}
             </p>
             {w.last_error && st.tone === "error" && <p className="error small">{w.last_error}</p>}
-            <div className="text-actions">
-              {!w.completed && !w.expired && <button
-                disabled={busy === w.id}
-                onClick={() =>
-                  run(w.id, async () => {
-                    await api.pollNow(w.id);
-                    return (await api.watches()).find((x) => x.id === w.id);
-                  })
-                }
-              >
-                {busy === w.id ? "Checking…" : "Check now"}
-              </button>}
-              {/* A passed date can't be watched again; add a new watch with a later date instead. */}
-              {!w.expired && !(w.completed && datePassed(w)) && (
-                <button onClick={() => run(w.id, () => api.updateWatch(w.id, { active: !w.active }))}>
-                  {w.completed ? "Watch again" : w.active ? "Pause" : "Resume"}
-                </button>
-              )}
-              <button
-                onClick={() => {
-                  if (confirm(`Stop watching ${title}?`))
+            {/* Finished watches (History) are a record only: no actions. */}
+            {!w.completed && !w.expired && (
+              <div className="text-actions">
+                <button
+                  disabled={busy === w.id}
+                  onClick={() =>
                     run(w.id, async () => {
-                      await api.deleteWatch(w.id);
-                      onDelete(w.id);
-                    });
-                }}
-              >
-                Delete
-              </button>
-            </div>
+                      await api.pollNow(w.id);
+                      return (await api.watches()).find((x) => x.id === w.id);
+                    })
+                  }
+                >
+                  {busy === w.id ? "Checking…" : "Check now"}
+                </button>
+                <button onClick={() => run(w.id, () => api.updateWatch(w.id, { active: !w.active }))}>
+                  {w.active ? "Pause" : "Resume"}
+                </button>
+                <button
+                  onClick={() => {
+                    if (confirm(`Stop watching ${title}?`))
+                      run(w.id, async () => {
+                        await api.deleteWatch(w.id);
+                        onDelete(w.id);
+                      });
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            )}
           </article>
         );
       })}
