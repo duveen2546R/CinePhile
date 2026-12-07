@@ -121,7 +121,6 @@ export function Posters({
   /** History: show times still bookable per watch id (tickets opened, date not passed). */
   bookable?: Record<number, Opening>;
 }) {
-  const [busy, setBusy] = useState<number | null>(null);
   const [, tick] = useState(0);
   // Theatre names, looked up per site and city (watches only store theatre ids).
   const [venueNames, setVenueNames] = useState<Record<string, Record<string, string>>>({});
@@ -168,14 +167,9 @@ export function Posters({
     return () => clearInterval(t);
   }, []);
 
-  async function run(id: number, fn: () => Promise<Watch | void>) {
-    setBusy(id);
-    try {
-      const w = await fn();
-      if (w) onChange(w);
-    } finally {
-      setBusy(null);
-    }
+  async function run(fn: () => Promise<Watch | void>) {
+    const w = await fn();
+    if (w) onChange(w);
   }
 
   return (
@@ -295,24 +289,13 @@ export function Posters({
             {/* Finished watches (History) are otherwise a record only: no other actions. */}
             {!w.completed && !w.expired && (
               <div className="text-actions">
-                <button
-                  disabled={busy === w.id}
-                  onClick={() =>
-                    run(w.id, async () => {
-                      await api.pollNow(w.id);
-                      return (await api.watches()).find((x) => x.id === w.id);
-                    })
-                  }
-                >
-                  {busy === w.id ? "Checking…" : "Check now"}
-                </button>
-                <button onClick={() => run(w.id, () => api.updateWatch(w.id, { active: !w.active }))}>
+                <button onClick={() => run(() => api.updateWatch(w.id, { active: !w.active }))}>
                   {w.active ? "Pause" : "Resume"}
                 </button>
                 <button
                   onClick={() => {
                     if (confirm(`Stop watching ${title}?`))
-                      run(w.id, async () => {
+                      run(async () => {
                         await api.deleteWatch(w.id);
                         onDelete(w.id);
                       });

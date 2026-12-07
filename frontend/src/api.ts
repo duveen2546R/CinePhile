@@ -290,11 +290,6 @@ export const api = {
   updateWatch: (id: number, patch: Partial<Watch>) =>
     req<Watch>(`/watches/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteWatch: (id: number) => req<void>(`/watches/${id}`, { method: "DELETE" }),
-  pollNow: (id: number) =>
-    req<{ ok: boolean; error: string | null; baseline: boolean; show_count: number; new_events: ShowEvent[] }>(
-      `/watches/${id}/poll`,
-      { method: "POST" },
-    ),
   events: () => req<ShowEvent[]>("/events?limit=200"),
   sources: () => req<Source[]>("/sources"),
   cities: (source: string) => req<City[]>(`/sources/${source}/cities`),
