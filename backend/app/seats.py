@@ -21,6 +21,7 @@ SeatWatch is a SeatObserver attached to it. One check per show, however many fol
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time as clock
 from collections import deque
@@ -122,9 +123,10 @@ def describe(rows: list[dict]) -> str:
 
 
 class MapBudget:
-    """Site-wide cap on seat-map reads per hour, plus a backoff when District refuses."""
+    """Cap on one ticketing site's seat-map reads per hour, plus a backoff when it refuses."""
 
-    def __init__(self) -> None:
+    def __init__(self, source: str = "district") -> None:
+        self.source = source
         self.calls: deque[float] = deque()
         self.backoff_until = 0.0
         self.failures = 0
@@ -133,7 +135,7 @@ class MapBudget:
         now = clock.monotonic()
         while self.calls and now - self.calls[0] > 3600:
             self.calls.popleft()
-        return now >= self.backoff_until and len(self.calls) < settings.seat_map_hourly_cap
+        return now >= self.backoff_until and len(self.calls) < map_limits(self.source)[2]
 
     def spend(self) -> None:
         self.calls.append(clock.monotonic())
@@ -148,11 +150,34 @@ class MapBudget:
         self.backoff_until = 0.0
 
 
+def map_limits(source: str) -> tuple[int, int, int]:
+    """(seconds between seat-map reads of one show, reads per show a day, reads an hour) for a site."""
+    if source == "bookmyshow":
+        return (settings.bms_seat_map_min_interval_seconds, settings.bms_seat_map_daily_cap_per_show,
+                settings.bms_seat_map_hourly_cap)
+    return (settings.seat_map_min_interval_seconds, settings.seat_map_daily_cap_per_show,
+            settings.seat_map_hourly_cap)
+
+
 def show_allows_map(snap: SeatSnapshot, today: date, now: datetime) -> bool:
-    if snap.rows_at and now - snap.rows_at < timedelta(seconds=settings.seat_map_min_interval_seconds):
+    interval, daily, _ = map_limits(snap.source)
+    if snap.rows_at and now - snap.rows_at < timedelta(seconds=interval):
         return False
     calls = snap.map_calls if snap.map_calls_day == today else 0
-    return calls < settings.seat_map_daily_cap_per_show
+    return calls < daily
+
+
+def counts_from_rows(rows: list[dict]) -> tuple[dict[str, list[int]], dict[str, str]]:
+    """Free/total seats per class, added up from the seat map's rows (for sites whose show
+    list has no counts)."""
+    counts: dict[str, list[int]] = {}
+    labels: dict[str, str] = {}
+    for r in rows:
+        c = counts.setdefault(r["area"], [0, 0])
+        c[0] += r["free"]
+        c[1] += r["total"]
+        labels.setdefault(r["area"], r["area_label"])
+    return counts, labels
 
 
 # --------------------------------------------------------------------------- observer pattern
@@ -221,6 +246,7 @@ class SeatSubject:
     session_id: str
     show_date: date
     observers: dict[int, SeatObserver] = field(default_factory=dict)
+    city_code: str = ""  # the theatre's city (BookMyShow's theatre page needs it)
 
     def attach(self, obs: SeatObserver) -> None:
         self.observers[obs.watch_id] = obs
@@ -258,7 +284,16 @@ def seat_watch_json(w: SeatWatch) -> dict:
 
 class SeatChecker:
     def __init__(self) -> None:
-        self.budget = MapBudget()
+        self.budgets: dict[str, MapBudget] = {}  # one per ticketing site
+        self._show_locks: dict[tuple, asyncio.Lock] = {}
+
+    def budget_for(self, source: str) -> MapBudget:
+        return self.budgets.setdefault(source, MapBudget(source))
+
+    @property
+    def budget(self) -> MapBudget:
+        """District's budget (the only site with seat maps so far)."""
+        return self.budget_for("district")
 
     def subjects(self) -> list[SeatSubject]:
         """Every followed show, with its active watches attached."""
@@ -281,7 +316,8 @@ class SeatChecker:
         by_show: dict[tuple, SeatSubject] = {}
         for w in rows:
             key = (w.source, w.venue_id, w.session_id)
-            subj = by_show.setdefault(key, SeatSubject(w.source, w.venue_id, w.session_id, w.show_datetime.date()))
+            subj = by_show.setdefault(key, SeatSubject(w.source, w.venue_id, w.session_id, w.show_datetime.date(),
+                                                       city_code=w.city_code or ""))
             subj.attach(SeatObserver(w.id))
         return list(by_show.values())
 
@@ -327,17 +363,28 @@ class SeatChecker:
         return n
 
     async def check(self, subj: SeatSubject, force_map: bool = False) -> None:
+        """One check of one show. Checks of the same show never overlap (the timer and a new
+        follower's first check could otherwise both save its first seat snapshot)."""
+        key = (subj.source, subj.venue_id, subj.session_id)
+        async with self._show_locks.setdefault(key, asyncio.Lock()):
+            await self._check(subj, force_map)
+
+    async def _check(self, subj: SeatSubject, force_map: bool = False) -> None:
         from .notify.email import render_seat_count_release, render_seat_release
         from .notify.service import Mail, send_many
 
         adapter = get_adapter(subj.source)
         if adapter is None or not hasattr(adapter, "cinema_sessions"):
             return
+        budget = self.budget_for(subj.source)
         try:
-            shows = await adapter.cinema_sessions(subj.venue_id, subj.show_date)
+            shows = await adapter.cinema_sessions(subj.venue_id, subj.show_date, city=subj.city_code or None)
         except SourceError as e:
-            self._mark(subj, error=f"Couldn't reach District: {e}")
+            self._mark(subj, error=f"Couldn't reach {adapter.label}: {e}")
             return
+        from .theatres import record_from_shows
+        with Session(db.engine) as s:  # the theatre's screens that day, for the watch form
+            record_from_shows(s, subj.source, shows)
         show = next((x for x in shows if x.session_id == subj.session_id), None)
         now = now_ist()
         if show is None:
@@ -348,6 +395,8 @@ class SeatChecker:
             self._end(subj, "ended")
             return
 
+        # BookMyShow: no counts on the show list, so they come from the seat map, read on a timer.
+        from_map = bool(getattr(adapter, "counts_from_map", False))
         counts = {a.code: [a.avail, a.total] for a in show.areas}
         labels = {a.code: a.label for a in show.areas}
         with Session(db.engine) as s:
@@ -355,33 +404,38 @@ class SeatChecker:
             if snap is None:
                 snap = SeatSnapshot(source=subj.source, venue_id=subj.venue_id, session_id=subj.session_id,
                                     show_datetime=show.show_datetime)
-            jumps = count_jumps(snap.counts, counts, labels, settings.seat_release_min_seats)
-            if jumps:
-                snap.map_pending = True
-            snap.counts, snap.counts_at = counts, now
-            need_map = force_map or snap.seat_rows is None or snap.map_pending
+            if from_map:
+                jumps = []
+            else:
+                jumps = count_jumps(snap.counts, counts, labels, settings.seat_release_min_seats)
+                if jumps:
+                    snap.map_pending = True
+                snap.counts, snap.counts_at = counts, now
+            need_map = force_map or snap.seat_rows is None or snap.map_pending or from_map
             today = now.date()
             map_rows: Optional[list[dict]] = None
             released: list[dict] = []
             map_read, map_error = False, None
-            if need_map and show_allows_map(snap, today, now) and self.budget.allows():
-                self.budget.spend()
+            if need_map and show_allows_map(snap, today, now) and budget.allows():
+                budget.spend()
                 try:
                     rows = [asdict(r) for r in await adapter.seat_map(show)]
                 except SourceError as e:
-                    self.budget.failed(e.blocked)
+                    budget.failed(e.blocked)
                     rows, map_error = None, "Couldn't read the seat map right now. Retrying."
             else:
                 rows = None
             if rows is not None:
                 map_read = True
-                self.budget.ok()
+                budget.ok()
                 previous = snap.seat_rows
                 if snap.map_calls_day != today:
                     snap.map_calls_day, snap.map_calls = today, 0
                 snap.map_calls += 1
                 snap.seat_rows, snap.rows_at, snap.map_pending = rows, now, False
                 map_rows = rows
+                if from_map:
+                    snap.counts, snap.counts_at = counts_from_rows(rows)[0], now
                 if previous is not None:
                     released = released_rows(previous, rows)
             s.add(snap)

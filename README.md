@@ -176,6 +176,7 @@ loads, mapped in December 2026:
 | Movie lists (search) | `/explore/movies-<city>` and `/explore/upcoming-movies-<city>` HTML, including embedded titles and languages (cached 15 min) |
 | Cities | `/api/explore/v1/discover/regions` |
 | Theatres | `/<city>/cinemas`, from embedded directory data, with addresses and formats (cached 6 h) |
+| One theatre on one date, every movie (strict watches) | `/cinemas/<city>/<theatre>/buytickets/<venueCode>/<YYYYMMDD>` HTML: open dates, screens, sessions |
 
 BookMyShow rejects the default Python HTTPS client. Its adapter uses `curl_cffi`
 with a Chrome TLS/HTTP2 profile and a reusable visitor session for public pages and
@@ -188,8 +189,23 @@ unavailable, a small built-in city list is used and the directory is retried aft
 5 minutes. Live verification on 5 December 2026 loaded 2,071 cities, 113 Mumbai
 theatres, 13 Tirupati theatres, and movie showtimes.
 
-Polling checks each available language, or just the chosen one, and follows the
-advertised dates within your date range, up to 10 requests per language per poll.
+BookMyShow watches work like District's: one movie, one ticketing date and one theatre,
+an optional language and the theatre's real screens, and the card says Tickets Opened or
+Tickets Not Yet Released. Each check reads that theatre's page for the date (one request),
+which lists every movie, so watches for different movies at the same theatre and date share
+it, and premium users see other movies that just opened there. Theatre pages list a movie
+under its group id (EG…), shared by all its language and format versions.
+
+Seat-release alerts work on BookMyShow too. Its show list has no seat counts, so each followed
+show's seat map is read on a timer (once a minute per show, `BMS_SEAT_MAP_*` settings): the
+same anonymous request its seat page makes, with no booking started. The map arrives
+AES-encrypted with the key in BookMyShow's own public script and is decoded the same way the
+browser does; if BookMyShow changes that key, seat alerts report an error and ticket
+watches carry on.
+
+Watches made before BookMyShow went strict (date ranges, several theatres, formats) keep
+the older check: each available language, or just the chosen one, following the advertised
+dates within the range, up to 10 requests per language per poll.
 It stops fetching further dates and languages as soon as it confirms a matching booking.
 Theatre, format, language, and date filters feed the same alert and deduplication
 pipeline as District. If BookMyShow refuses a request (403/429) or returns a challenge,

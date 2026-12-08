@@ -1,0 +1,1484 @@
+{
+ "showDetailsTransformed": {
+  "Event": [
+   {
+    "EventTitle": "AOT - Aakasamlo Oka Tara",
+    "EventDuration": "159",
+    "ChildEvents": [
+     {
+      "Event_strIsDefault": "Y",
+      "EventSyn": "",
+      "EventRAT": "0",
+      "EventSEQ": "50",
+      "EventTrailer": "https://www.youtube.com/watch?v=hXPXHfgHvzU",
+      "EventName": "AOT - Aakasamlo Oka Tara - Telugu",
+      "EventGenre": {
+       "Drama": [],
+       "GenreMeta": [],
+       "Romantic": []
+      },
+      "ApplicableTimeFilters": [
+       "tf1",
+       "tf2",
+       "tf3",
+       "tf4"
+      ],
+      "EventCensor": "UA13+",
+      "EventGroup": "EG00479817",
+      "EventCode": "ET00482388",
+      "EventImageCode": "aot--aakasamlo-oka-tara-et00482388-1795410463",
+      "EventDimension": "2D",
+      "ShowTimes": [
+       {
+        "ShowDateTime": "202612081000",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY DIGITAL 7.1",
+        "ApplicableTimeFilters": [
+         "tf1"
+        ],
+        "MinPrice": "200.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612081035",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40974",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "10:00 AM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0007",
+          "AdditionalData": "",
+          "CurPrice": "250.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000005",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "SEMI RECLINERS",
+          "CategoryRange": "1|2|3|4|5|6"
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "200.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "250.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf2",
+         "pf3"
+        ],
+        "ShowTimeCode": "1000",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 4"
+       },
+       {
+        "ShowDateTime": "202612081315",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY DIGITAL 7.1",
+        "ApplicableTimeFilters": [
+         "tf2"
+        ],
+        "MinPrice": "200.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612081350",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40970",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "01:15 PM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0007",
+          "AdditionalData": "",
+          "CurPrice": "250.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000005",
+          "AvailStatus": "0",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "SEMI RECLINERS",
+          "CategoryRange": ""
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "200.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "250.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf2",
+         "pf3"
+        ],
+        "ShowTimeCode": "1315",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 3"
+       },
+       {
+        "ShowDateTime": "202612081615",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY DIGITAL 7.1",
+        "ApplicableTimeFilters": [
+         "tf3"
+        ],
+        "MinPrice": "200.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612081650",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40971",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "04:15 PM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0007",
+          "AdditionalData": "",
+          "CurPrice": "250.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000005",
+          "AvailStatus": "0",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "SEMI RECLINERS",
+          "CategoryRange": ""
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "200.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "250.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf2",
+         "pf3"
+        ],
+        "ShowTimeCode": "1615",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 3"
+       },
+       {
+        "ShowDateTime": "202612081900",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY DIGITAL 7.1",
+        "ApplicableTimeFilters": [
+         "tf4"
+        ],
+        "MinPrice": "200.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612081935",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40982",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "07:00 PM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0007",
+          "AdditionalData": "",
+          "CurPrice": "250.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000005",
+          "AvailStatus": "0",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "SEMI RECLINERS",
+          "CategoryRange": ""
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "200.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "250.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf2",
+         "pf3"
+        ],
+        "ShowTimeCode": "1900",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 5"
+       },
+       {
+        "ShowDateTime": "202612082205",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY DIGITAL 7.1",
+        "ApplicableTimeFilters": [
+         "tf4"
+        ],
+        "MinPrice": "200.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612082240",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40983",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "10:05 PM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0007",
+          "AdditionalData": "",
+          "CurPrice": "250.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000005",
+          "AvailStatus": "0",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "SEMI RECLINERS",
+          "CategoryRange": ""
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "200.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "250.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf2",
+         "pf3"
+        ],
+        "ShowTimeCode": "2205",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 5"
+       }
+      ],
+      "IsMovieClubEnabled": "N",
+      "EventIsAtmosEnabled": "N",
+      "Event_strPopUpDesc": "",
+      "EventLanguage": "Telugu",
+      "EventUrl": "aot-aakasamlo-oka-tara",
+      "ApplicablePriceFilters": [
+       "pf2",
+       "pf3"
+      ]
+     }
+    ],
+    "EventSynopsis": "",
+    "EventGenre": "Drama,Romantic",
+    "ApplicablePriceFilters": [
+     "pf2",
+     "pf3"
+    ],
+    "ApplicableTimeFilters": [
+     "tf1",
+     "tf2",
+     "tf3",
+     "tf4"
+    ],
+    "EventCensor": "",
+    "EventGroup": "EG00479817"
+   },
+   {
+    "EventTitle": "Vrushakarma",
+    "EventDuration": "170",
+    "ChildEvents": [
+     {
+      "Event_strIsDefault": "Y",
+      "EventSyn": "",
+      "EventRAT": "0",
+      "EventSEQ": "50",
+      "EventTrailer": "https://www.youtube.com/watch?v=R3AzRsIqxb0",
+      "EventName": "Vrushakarma - Telugu",
+      "EventGenre": {
+       "Adventure": [],
+       "Fantasy": [],
+       "GenreMeta": [],
+       "Supernatural": [],
+       "Thriller": []
+      },
+      "ApplicableTimeFilters": [
+       "tf1",
+       "tf2",
+       "tf3",
+       "tf4"
+      ],
+      "EventCensor": "UA16+",
+      "EventGroup": "EG00469786",
+      "EventCode": "ET00472260",
+      "EventImageCode": "vrushakarma-et00472260-1792574134",
+      "EventDimension": "2D",
+      "ShowTimes": [
+       {
+        "ShowDateTime": "202612081000",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY DIGITAL 7.1",
+        "ApplicableTimeFilters": [
+         "tf1"
+        ],
+        "MinPrice": "295.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612081035",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40969",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "10:00 AM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0007",
+          "AdditionalData": "",
+          "CurPrice": "350.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000005",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "SEMI RECLINERS",
+          "CategoryRange": "1|2|3|4|5|6"
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "295.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "350.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf3",
+         "pf4"
+        ],
+        "ShowTimeCode": "1000",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 3"
+       },
+       {
+        "ShowDateTime": "202612081300",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY ATMOS",
+        "ApplicableTimeFilters": [
+         "tf2"
+        ],
+        "MinPrice": "295.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612081335",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40960",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "01:00 PM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0001",
+          "AdditionalData": "",
+          "CurPrice": "350.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000002",
+          "AvailStatus": "2",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "RECLINER",
+          "CategoryRange": "1|2|3|4|5|6"
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "295.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         },
+         {
+          "PriceCode": "0003",
+          "AdditionalData": "",
+          "CurPrice": "295.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000004",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "LOUNGERS",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "350.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf3",
+         "pf4"
+        ],
+        "ShowTimeCode": "1300",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 1"
+       },
+       {
+        "ShowDateTime": "202612081610",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY ATMOS",
+        "ApplicableTimeFilters": [
+         "tf3"
+        ],
+        "MinPrice": "295.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612081645",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40961",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "04:10 PM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0001",
+          "AdditionalData": "",
+          "CurPrice": "350.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000002",
+          "AvailStatus": "0",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "RECLINER",
+          "CategoryRange": ""
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "295.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         },
+         {
+          "PriceCode": "0003",
+          "AdditionalData": "",
+          "CurPrice": "295.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000004",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "LOUNGERS",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "350.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf3",
+         "pf4"
+        ],
+        "ShowTimeCode": "1610",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 1"
+       },
+       {
+        "ShowDateTime": "202612081925",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY ATMOS",
+        "ApplicableTimeFilters": [
+         "tf4"
+        ],
+        "MinPrice": "295.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612082000",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40962",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "07:25 PM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0001",
+          "AdditionalData": "",
+          "CurPrice": "350.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000002",
+          "AvailStatus": "0",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "RECLINER",
+          "CategoryRange": ""
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "295.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         },
+         {
+          "PriceCode": "0003",
+          "AdditionalData": "",
+          "CurPrice": "295.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000004",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "LOUNGERS",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "350.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf3",
+         "pf4"
+        ],
+        "ShowTimeCode": "1925",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 1"
+       },
+       {
+        "ShowDateTime": "202612082240",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY ATMOS",
+        "ApplicableTimeFilters": [
+         "tf4"
+        ],
+        "MinPrice": "295.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612082315",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40963",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "10:40 PM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0001",
+          "AdditionalData": "",
+          "CurPrice": "350.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000002",
+          "AvailStatus": "0",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "RECLINER",
+          "CategoryRange": ""
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "295.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         },
+         {
+          "PriceCode": "0003",
+          "AdditionalData": "",
+          "CurPrice": "295.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000004",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "LOUNGERS",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "350.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf3",
+         "pf4"
+        ],
+        "ShowTimeCode": "2240",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 1"
+       }
+      ],
+      "IsMovieClubEnabled": "N",
+      "EventIsAtmosEnabled": "N",
+      "Event_strPopUpDesc": "",
+      "EventLanguage": "Telugu",
+      "EventUrl": "vrushakarma",
+      "ApplicablePriceFilters": [
+       "pf3",
+       "pf4"
+      ]
+     }
+    ],
+    "EventSynopsis": "",
+    "EventGenre": "Adventure,Fantasy,Supernatural,Thriller",
+    "ApplicablePriceFilters": [
+     "pf3",
+     "pf4"
+    ],
+    "ApplicableTimeFilters": [
+     "tf1",
+     "tf2",
+     "tf3",
+     "tf4"
+    ],
+    "EventCensor": "",
+    "EventGroup": "EG00469786"
+   },
+   {
+    "EventTitle": "Eetha",
+    "EventDuration": "172",
+    "ChildEvents": [
+     {
+      "Event_strIsDefault": "Y",
+      "EventSyn": "",
+      "EventRAT": "0",
+      "EventSEQ": "50",
+      "EventTrailer": "https://www.youtube.com/watch?v=nCa4BGy3MJ8",
+      "EventName": "Eetha - Hindi",
+      "EventGenre": {
+       "Drama": [],
+       "GenreMeta": [],
+       "Musical": []
+      },
+      "ApplicableTimeFilters": [
+       "tf1",
+       "tf2",
+       "tf4"
+      ],
+      "EventCensor": "UA16+",
+      "EventGroup": "EG00499608",
+      "EventCode": "ET00502500",
+      "EventImageCode": "eetha-et00502500-1796366075",
+      "EventDimension": "2D",
+      "ShowTimes": [
+       {
+        "ShowDateTime": "202612081015",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY DIGITAL 7.1",
+        "ApplicableTimeFilters": [
+         "tf1"
+        ],
+        "MinPrice": "250.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612081050",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40979",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "10:15 AM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0007",
+          "AdditionalData": "",
+          "CurPrice": "300.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000005",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "SEMI RECLINERS",
+          "CategoryRange": "1|2|3|4|5|6"
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "250.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "300.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf3"
+        ],
+        "ShowTimeCode": "1015",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 5"
+       },
+       {
+        "ShowDateTime": "202612081305",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY DIGITAL 7.1",
+        "ApplicableTimeFilters": [
+         "tf2"
+        ],
+        "MinPrice": "250.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612081340",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40975",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "01:05 PM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0007",
+          "AdditionalData": "",
+          "CurPrice": "300.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000005",
+          "AvailStatus": "0",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "SEMI RECLINERS",
+          "CategoryRange": ""
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "250.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "300.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf3"
+        ],
+        "ShowTimeCode": "1305",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 4"
+       },
+       {
+        "ShowDateTime": "202612081925",
+        "CategoryRange": "1|2|3|4|5|6",
+        "Attributes": "LASER DOLBY DIGITAL 7.1",
+        "ApplicableTimeFilters": [
+         "tf4"
+        ],
+        "MinPrice": "250.00",
+        "UpdatedMinPrice": null,
+        "SessionCopQuota": "0",
+        "SessionCodFlag": "N",
+        "CutOffDateTime": "202612082000",
+        "ChildSeats": "N",
+        "BestAvailableSeats": 0,
+        "CutOffFlag": "1",
+        "SessionCodQuota": "0",
+        "SessionId": "40977",
+        "BestBuy": "",
+        "SessionCopFlag": "N",
+        "AvailStatus": "3",
+        "ShowTime": "07:25 PM",
+        "SessionPopUpDesc": "",
+        "Categories": [
+         {
+          "PriceCode": "0007",
+          "AdditionalData": "",
+          "CurPrice": "300.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000005",
+          "AvailStatus": "0",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "SEMI RECLINERS",
+          "CategoryRange": ""
+         },
+         {
+          "PriceCode": "0002",
+          "AdditionalData": "",
+          "CurPrice": "250.00",
+          "UpdatedPrice": null,
+          "AreaCatCode": "0000000003",
+          "AvailStatus": "3",
+          "BestAvailableSeats": "0",
+          "SeatLayout": "Y",
+          "PriceDesc": "GOLD",
+          "CategoryRange": "1|2|3|4|5|6"
+         }
+        ],
+        "ShowDateCode": "20261208",
+        "SessionUnpaidFlag": "N",
+        "CoupleSeats": "N",
+        "SessionUnpaidQuota": "0",
+        "IsAtmosEnabled": "N",
+        "MaxPrice": "300.00",
+        "UpdatedMaxPrice": null,
+        "Offers": null,
+        "ApplicablePriceFilters": [
+         "pf3"
+        ],
+        "ShowTimeCode": "1925",
+        "SessionSubTitle": "",
+        "SessionSubTitleAcronym": "",
+        "showCutOffBottomsheet": true,
+        "ScreenName": "SCREEN 4"
+       }
+      ],
+      "IsMovieClubEnabled": "N",
+      "EventIsAtmosEnabled": "N",
+      "Event_strPopUpDesc": "",
+      "EventLanguage": "Hindi",
+      "EventUrl": "eetha",
+      "ApplicablePriceFilters": [
+       "pf3"
+      ]
+     }
+    ],
+    "EventSynopsis": "",
+    "EventGenre": "Drama,Musical",
+    "ApplicablePriceFilters": [
+     "pf3"
+    ],
+    "ApplicableTimeFilters": [
+     "tf1",
+     "tf2",
+     "tf4"
+    ],
+    "EventCensor": "",
+    "EventGroup": "EG00499608"
+   }
+  ],
+  "Date": "20261208",
+  "BMSOffers": null,
+  "Venues": {
+   "CouponIsAllowed": "N",
+   "Message": "",
+   "ShowSeatNo": "Y",
+   "VenueCode": "ACAS",
+   "TicketCancellation": "N",
+   "VenueInfoMessage": "",
+   "SocialDistancingCompliant": "N",
+   "UnpaidReleaseCutOff": "1 hr ",
+   "VenueLegends": ";CAR;FOD;",
+   "UnpaidReleaseCutOffJson": [],
+   "CinemaCodFlag": "N",
+   "CinemaIsOnlineNoTransactionMsg": "",
+   "IsFullLayout": "Y",
+   "VenueAdd": "Asian Allu Arjun Cinemas, Satyam Theatre Road, X Road Kumar Basti, Ameerpet, Hyderabad, Telangana 500082, India",
+   "VenueApp": "VS",
+   "MessageType": "",
+   "VenueLat": "17.4371",
+   "CodReleaseCutOff": "10 hrs ",
+   "IsFoodSales": "Y",
+   "VenueName": "AAA Cinemas: Ameerpet",
+   "VenueCompName": "AAA Cinemas",
+   "VenueComp": "ACAA",
+   "ETicket": "Y",
+   "CinemaUnpaidFlag": "N",
+   "CinemaCopFlag": "N",
+   "BestSeatsAvail": "N",
+   "VenueLong": "78.4486",
+   "CopReleaseCutOff": "3 hrs ",
+   "MessageTitle": "",
+   "MTicket": "Y",
+   "CoupleSeats": "N",
+   "UnpaidMaxQuantity": "4",
+   "IsFullSeatLayout": "Y",
+   "IsNewCinema": "N",
+   "IsMultiplex": "Y",
+   "isVenueDown": false,
+   "isRelianceExclusive": "N",
+   "PopUpDescription": "",
+   "faqContent": {
+    "heading": "",
+    "content": null
+   },
+   "SeatSelector": null,
+   "eticket": "",
+   "mticket": "",
+   "seatLegends": [
+    {
+     "status": "1",
+     "label": "Available",
+     "infoText": "",
+     "selectionText": ""
+    },
+    {
+     "status": "88",
+     "label": "Selected",
+     "infoText": "",
+     "selectionText": ""
+    },
+    {
+     "status": "2",
+     "label": "Sold",
+     "infoText": "",
+     "selectionText": ""
+    }
+   ],
+   "showTncOnSeatLayout": true,
+   "cta": {
+    "additionalData": {
+     "bottomSheetData": {
+      "styles": {
+       "image-container-style": {
+        "margin": "12,0,14,0",
+        "padding": "0,16,0,16"
+       },
+       "content-warning-bottomsheet-title-container": {
+        "margin": "4,16,0,16",
+        "padding": "8,0,0,0"
+       },
+       "content-warning-bottomsheet-title": {
+        "fontColor": "#333333",
+        "font": "large-medium"
+       },
+       "content-warning-image": {
+        "contentScale": "fit"
+       }
+      },
+      "ctaData": [
+       {
+        "text": "Continue",
+        "style": "primary",
+        "cta": {
+         "id": "launchSeatLayout",
+         "type": "router"
+        }
+       }
+      ],
+      "widgets": [
+       {
+        "type": "text",
+        "data": [
+         {
+          "components": [
+           {
+            "type": "text",
+            "styleId": "content-warning-bottomsheet-title",
+            "text": "This movie is rated \"A\"  "
+           }
+          ]
+         }
+        ],
+        "styleId": "content-warning-bottomsheet-title-container"
+       },
+       {
+        "type": "image",
+        "data": [
+         {
+          "styleId": "content-warning-image",
+          "imageUrl": "https://assets-in.bmscdn.com/moviesmaster/synopsis/contentwarning.png"
+         }
+        ],
+        "aspectRatio": "5.29",
+        "styleId": "image-container-style"
+       }
+      ]
+     }
+    },
+    "type": "bottomsheet"
+   }
+  }
+ },
+ "ShowDatesArray": [
+  {
+   "DispDate": "Today, 07 Dec",
+   "DateCode": "20261207",
+   "Day": "Monday",
+   "Month": "December",
+   "Date": "07",
+   "Year": "2026",
+   "isDisabled": false
+  },
+  {
+   "DispDate": "Tomorrow, 08 Dec",
+   "DateCode": "20261208",
+   "Day": "Tuesday",
+   "Month": "December",
+   "Date": "08",
+   "Year": "2026",
+   "isDisabled": false
+  },
+  {
+   "DispDate": "Wednesday, 09 Dec",
+   "DateCode": "20261209",
+   "Day": "Wednesday",
+   "Month": "December",
+   "Date": "09",
+   "Year": "2026",
+   "isDisabled": false
+  },
+  {
+   "DispDate": "Wednesday, 16 Dec",
+   "DateCode": "20261216",
+   "Day": "Wednesday",
+   "Month": "December",
+   "Date": "16",
+   "Year": "2026",
+   "isDisabled": false
+  },
+  {
+   "DispDate": "Thursday, 17 Dec",
+   "DateCode": "20261217",
+   "Day": "Thursday",
+   "Month": "December",
+   "Date": "17",
+   "Year": "2026",
+   "isDisabled": false
+  },
+  {
+   "DispDate": "Friday, 18 Dec",
+   "DateCode": "20261218",
+   "Day": "Friday",
+   "Month": "December",
+   "Date": "18",
+   "Year": "2026",
+   "isDisabled": false
+  },
+  {
+   "DispDate": "Saturday, 19 Dec",
+   "DateCode": "20261219",
+   "Day": "Saturday",
+   "Month": "December",
+   "Date": "19",
+   "Year": "2026",
+   "isDisabled": false
+  },
+  {
+   "DispDate": "Sunday, 20 Dec",
+   "DateCode": "20261220",
+   "Day": "Sunday",
+   "Month": "December",
+   "Date": "20",
+   "Year": "2026",
+   "isDisabled": false
+  }
+ ],
+ "AllShowDatesDisabled": false,
+ "DownCinemasMessage": "Bookings for this cinema are not going through due to a connectivity issue with cinema. Please try again later or explore other cinemas.",
+ "BottomMessageWidget": {
+  "redirectionCTA": {}
+ },
+ "SeatLayoutMessageWidget": {
+  "label": "",
+  "imageURL": "",
+  "isDismissable": false
+ },
+ "DownCinemasTitle": "Sorry!",
+ "seatSelectorFooterText": {
+  "components": [
+   {
+    "type": "text",
+    "text": "Book the ",
+    "style": {
+     "font": "extra-tiny-regular"
+    }
+   },
+   {
+    "type": "image",
+    "imageUrl": "https://assets-in.bmscdn.com/moviesmaster/movies-showtimes/v4/best-seats/seat-layout-bestseat.png",
+    "style": {
+     "font": "extra-tiny-regular",
+     "imageVerticalAlignment": "bottom"
+    }
+   },
+   {
+    "type": "text",
+    "text": " Bestseller Seats ",
+    "style": {
+     "font": "extra-tiny-medium"
+    }
+   },
+   {
+    "type": "text",
+    "text": "in this cinema at no extra cost!",
+    "style": {
+     "font": "extra-tiny-regular"
+    }
+   }
+  ]
+ },
+ "bestSeatsDialogBox": {
+  "widgets": [
+   {
+    "type": "text",
+    "data": [
+     {
+      "text": "Bestseller seats",
+      "style": {
+       "font": "subtitle-large-bold",
+       "horizontalAlignment": "center"
+      }
+     }
+    ]
+   },
+   {
+    "type": "image",
+    "data": [
+     {
+      "imageUrl": "https://assets-in.bmscdn.com/moviesmaster/movies-showtimes/v4/best-seats/seat-layout-dialog.png"
+     }
+    ],
+    "aspectRatio": "2"
+   },
+   {
+    "type": "text",
+    "data": [
+     {
+      "components": [
+       {
+        "type": "text",
+        "text": "Book the fastest selling seats at ",
+        "style": {
+         "font": "small-medium",
+         "fontColor": "#404040",
+         "horizontalAlignment": "center"
+        }
+       },
+       {
+        "type": "text",
+        "text": "NO EXTRA COST!",
+        "style": {
+         "font": "small-medium",
+         "fontColor": "#5E8AFF",
+         "horizontalAlignment": "center"
+        }
+       }
+      ],
+      "style": {
+       "horizontalAlignment": "center"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "showPriceWithoutDecimal": true,
+ "bestSeatCelebration": {
+  "styles": {
+   "footer-container-style": {
+    "backgroundColor": "#FFF1CC"
+   },
+   "footer-text": {
+    "font": "small-regular",
+    "fontColor": "#333333"
+   },
+   "post-animation-style": {
+    "font": "tiny-regular",
+    "fontColor": "#333333"
+   }
+  },
+  "bestSeatFooter": {
+   "styleId": "footer-container-style",
+   "data": [
+    {
+     "uuid": "BSC1",
+     "text": [
+      {
+       "uuid": "BSC2",
+       "styleId": "footer-text",
+       "text": "You have selected our bestselling seat(s)!"
+      }
+     ],
+     "image": {
+      "imageUrl": "https://assets-in.bmscdn.com/moviesmaster/movies-showtimes/v4/emoji.gif"
+     }
+    }
+   ],
+   "action": {
+    "textColor": "#FFFFFF",
+    "backgroundColor": "#EB4E62",
+    "cta": {
+     "type": "router",
+     "id": "proceedWithBookingFlow"
+    }
+   }
+  }
+ },
+ "showCutOffBottomSheet": {
+  "type": "bottomsheet",
+  "id": "showCutOffBottomSheet",
+  "additionalData": {
+   "bottomSheetData": {
+    "styles": {
+     "body-style": {
+      "font": "small-regular",
+      "fontColor": "#333333"
+     },
+     "headers-style": {
+      "font": "large-medium",
+      "fontColor": "#333333",
+      "lineMargin": "0,0,10,0"
+     }
+    },
+    "ctaData": [
+     {
+      "text": "Cancel",
+      "style": "secondary",
+      "cta": {
+       "id": "dismiss",
+       "type": "close",
+       "analytics": {
+        "event_action": "cancel",
+        "event_type": "click"
+       }
+      }
+     },
+     {
+      "text": "Continue",
+      "style": "primary",
+      "cta": {
+       "id": "showTimeRedirect",
+       "type": "router",
+       "analytics": {
+        "event_action": "continue",
+        "event_type": "click"
+       }
+      }
+     }
+    ],
+    "widgets": [
+     {
+      "type": "text",
+      "data": [
+       {
+        "text": "Show Has Already Started",
+        "styleId": "headers-style"
+       },
+       {
+        "text": "The show that you have selected has already started. Do you wish to continue booking for it?",
+        "styleId": "body-style"
+       }
+      ]
+     }
+    ],
+    "analytics": {
+     "category": "show_started_alert",
+     "event_action": "view",
+     "event_type": "view"
+    }
+   }
+  }
+ }
+}

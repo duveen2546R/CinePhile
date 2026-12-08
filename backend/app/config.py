@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     seat_map_daily_cap_per_show: int = 20
     seat_map_hourly_cap: int = 60          # across the whole site
     seat_watches_per_user: int = 3
+    # BookMyShow's seat map is a plain read (no checkout session) and is the only place its
+    # seat counts come from, so it is read on a timer: once a minute per followed show.
+    bms_seat_map_min_interval_seconds: int = 60
+    bms_seat_map_daily_cap_per_show: int = 1440
+    bms_seat_map_hourly_cap: int = 600
 
     # Premium payments through Razorpay (test keys start rzp_test_). Without keys, paying is
     # switched off and premium can only be granted with scripts/set_premium.py.

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { api, City, fmtAgo, PremiumStatus, SeatShow, SeatWatch, User, Venue } from "../api";
+import { api, can, City, fmtAgo, PremiumStatus, SeatShow, SeatWatch, siteLabel, Source, User, Venue } from "../api";
 import { payWithRazorpay } from "../components/Checkout";
 import { CityPicker, MoviePicker, TheatreList } from "../components/Pickers";
 
@@ -16,7 +16,7 @@ const screenLine = (x: { screen: string | null; screen_label: string | null; for
 
 function statusOf(w: SeatWatch): { text: string; detail: string; tone: "open" | "wait" | "error" | "checking" } {
   if (w.status === "show_gone")
-    return { text: "Show no longer on District", detail: "It was cancelled or moved. Pick the show again.", tone: "error" };
+    return { text: `Show no longer on ${siteLabel(w.source)}`, detail: "It was cancelled or moved. Pick the show again.", tone: "error" };
   if (w.status === "ended") return { text: "Show has started", detail: "Seat alerts for this show are finished.", tone: "wait" };
   if (w.status === "stopped") return { text: "Stopped", detail: "You stopped this alert.", tone: "wait" };
   if (!w.last_checked_at) return { text: "Checking…", detail: "Reading the seat map now.", tone: "checking" };
@@ -112,7 +112,7 @@ export function SeatAlerts({
               </dl>
               <div className="text-actions">
                 {w.booking_url && w.active && (
-                  <a className="btn-black small" href={w.booking_url} target="_blank" rel="noreferrer">Seats on District</a>
+                  <a className="btn-black small" href={w.booking_url} target="_blank" rel="noreferrer">Seats on {siteLabel(w.source)}</a>
                 )}
                 {w.active && <button onClick={() => api.stopSeatWatch(w.id).then(onChange)}>Stop</button>}
                 <button
@@ -170,7 +170,7 @@ function Upgrade({ onUser }: { onUser: (u: User) => void }) {
       <ul className="premium-points">
         <li>Follow up to 3 shows at a time</li>
         <li>An email the moment a held-back row opens, naming the rows</li>
-        <li>A link straight to the show's seat page on District</li>
+        <li>A link straight to the show's seat page on District or BookMyShow</li>
         <li>Other movies the moment they open at the theatres and dates you watch</li>
       </ul>
       {st?.can_pay ? (
@@ -189,8 +189,14 @@ function Upgrade({ onUser }: { onUser: (u: User) => void }) {
 }
 
 /** Movie, date, theatre, then one exact show: every part fixed, nothing left to guess. */
-export function SeatForm({ onCreated }: { onCreated: (w: SeatWatch) => void }) {
-  const source = "district";
+export function SeatForm({ sources: allSources = [], onCreated }: { sources?: Source[]; onCreated: (w: SeatWatch) => void }) {
+  // Sites whose seat maps we can read (District, BookMyShow).
+  const sources = useMemo(() => allSources.filter((s) => can(s, "seat_alerts")), [allSources]);
+  const [source, setSource] = useState("district");
+  useEffect(() => {
+    if (sources.length && !sources.find((s) => s.name === source)) setSource(sources[0].name);
+  }, [sources, source]);
+  const label = sources.find((s) => s.name === source)?.label ?? siteLabel(source);
   const [cities, setCities] = useState<City[]>([]);
   const [city, setCity] = useState("");
   const [movie, setMovie] = useState<{ id: string; name: string } | null>(null);
@@ -207,8 +213,10 @@ export function SeatForm({ onCreated }: { onCreated: (w: SeatWatch) => void }) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
   useEffect(() => {
+    setCities([]);
+    setCity((cur) => (source === "district" ? cur : ""));
     api.cities(source).then(setCities).catch(() => setCities([]));
-  }, []);
+  }, [source]);
 
   useEffect(() => {
     setMovie(null);
@@ -224,7 +232,7 @@ export function SeatForm({ onCreated }: { onCreated: (w: SeatWatch) => void }) {
     return () => {
       live = false;
     };
-  }, [city]);
+  }, [city, source]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setShows(null);
@@ -234,7 +242,7 @@ export function SeatForm({ onCreated }: { onCreated: (w: SeatWatch) => void }) {
     let live = true;
     setShowsLoading(true);
     api
-      .seatShows(movie.id, venueId, day)
+      .seatShows(movie.id, venueId, day, source, city)
       .then((s) => live && setShows(s))
       .catch((e: Error) => live && setError(e.message))
       .finally(() => live && setShowsLoading(false));
@@ -253,7 +261,7 @@ export function SeatForm({ onCreated }: { onCreated: (w: SeatWatch) => void }) {
     if (!show) return setError("Choose the exact show.");
     setSaving(true);
     try {
-      onCreated(await api.createSeatWatch({ city_code: city, city_name: cityName, movie_id: movie.id,
+      onCreated(await api.createSeatWatch({ source, city_code: city, city_name: cityName, movie_id: movie.id,
                                             venue_id: venueId, day, session_id: show.session_id, seat_classes: classes }));
     } catch (err) {
       setError((err as Error).message);
@@ -267,6 +275,14 @@ export function SeatForm({ onCreated }: { onCreated: (w: SeatWatch) => void }) {
       <p className="hint source-note">
         Pick one exact show. Its movie, theatre, screen and time are all fixed, so the alert is about that show only.
       </p>
+      {sources.length > 1 && (
+        <label>
+          Ticketing site
+          <select value={source} onChange={(e) => setSource(e.target.value)}>
+            {sources.map((s) => <option key={s.name} value={s.name}>{s.label}</option>)}
+          </select>
+        </label>
+      )}
       <CityPicker cities={cities} value={city} onChange={setCity} />
       <MoviePicker source={source} city={city} value={movie} onPick={setMovie} />
       <label>
@@ -279,7 +295,7 @@ export function SeatForm({ onCreated }: { onCreated: (w: SeatWatch) => void }) {
           <span className="hint">Enter the city to see its theatres.</span>
         ) : (
           <TheatreList venues={venues} loading={venuesLoading} selected={venueId ? [venueId] : []}
-            onToggle={(id) => setVenueId(id === venueId ? "" : id)} sourceLabel="District" single />
+            onToggle={(id) => setVenueId(id === venueId ? "" : id)} sourceLabel={label} single />
         )}
       </fieldset>
       <fieldset>
@@ -313,7 +329,7 @@ export function SeatForm({ onCreated }: { onCreated: (w: SeatWatch) => void }) {
                 aria-pressed={classes.includes(c.label)}
                 onClick={() => setClasses(classes.includes(c.label) ? classes.filter((x) => x !== c.label) : [...classes, c.label])}>
                 {c.label}
-                <em className="chip-sub">{c.free}/{c.total} free</em>
+                <em className="chip-sub">{c.free != null && c.total ? `${c.free}/${c.total} free` : c.availability ?? ""}</em>
               </button>
             ))}
           </div>

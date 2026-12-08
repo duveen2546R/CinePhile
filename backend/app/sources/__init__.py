@@ -37,6 +37,22 @@ def get_adapter(name: str) -> SourceAdapter | None:
     return adapters().get(name)
 
 
+def capabilities(name: str) -> frozenset[str]:
+    """What a source can do (see base.STRICT_WATCH etc.), whether or not it's switched on."""
+    a = _adapters.get(name)
+    if a is not None:
+        return frozenset(getattr(a, "capabilities", ()))
+    from .bookmyshow import BookMyShowAdapter
+    from .district import DistrictAdapter
+    cls = {"district": DistrictAdapter, "bookmyshow": BookMyShowAdapter}.get(name)
+    return frozenset(getattr(cls, "capabilities", ())) if cls else frozenset()
+
+
+def label(name: str) -> str:
+    a = _adapters.get(name)
+    return getattr(a, "label", None) or {"district": "District", "bookmyshow": "BookMyShow"}.get(name, name.title())
+
+
 def set_adapters(new: dict[str, SourceAdapter]) -> None:
     """Replace the registry (used by tests)."""
     _adapters.clear()

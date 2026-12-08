@@ -14,7 +14,7 @@ from ..sources import adapters, get_adapter
 from ..sources.base import SourceError
 from ..sources.fake import FakeAdapter
 from ..lists import get_list, iso
-from ..theatres import known_screens, record_screens
+from ..theatres import fresh_reads, known_screens, record_read, record_screens
 
 router = APIRouter(tags=["sources"], dependencies=[Depends(current_user)])
 
@@ -38,6 +38,7 @@ def list_sources(s: Session = Depends(get_session)):
         out.append({
             "name": name,
             "label": a.label,
+            "capabilities": sorted(getattr(a, "capabilities", ())),
             "health": h.model_dump(mode="json") if h else None,
         })
     return out
@@ -108,26 +109,42 @@ async def venues(name: str, city: str, refresh: bool = False, s: Session = Depen
 
 
 @router.get("/sources/{name}/watch-options")
-async def watch_options(name: str, city: str, movie: str = "", venues: str = "",
+async def watch_options(name: str, city: str, movie: str = "", venues: str = "", stored_only: bool = False,
                         s: Session = Depends(get_session)):
     """The real screens at the chosen theatres and the movie's language versions, for the
     watch form. Screens seen today are stored, then every stored screen is returned, so a
-    screen idle today still shows. Only sources that can read screens offer this (District)."""
+    screen idle today still shows. Only sources that can read screens offer this.
+
+    stored_only=true answers straight from the database (no request to the site), so the
+    form shows known screens at once; it then asks again without it to pick up new ones.
+    `complete` says whether every theatre was read in full in the last 12 hours."""
     a = _adapter(name)
     if not hasattr(a, "theatre_options"):
         raise HTTPException(404, f"{name} doesn't list screens")
     venue_ids = [v for v in venues.split(",") if v.strip()][:5]
+    if stored_only:
+        reads = fresh_reads(s, name, venue_ids, any_age=True)
+        fresh = fresh_reads(s, name, venue_ids)
+        langs = sorted({l for r in reads.values() for l in (r.languages or [])})
+        return {"languages": langs, "screens": known_screens(s, name, venue_ids),
+                "complete": all(v in fresh for v in venue_ids)}
     theatre_langs: set[str] = set()
     live_error: SourceError | None = None
+    # Theatres read in full in the last 12 hours are answered from the database; only the
+    # others are read from the site (their first few open dates), then stored.
+    stored = fresh_reads(s, name, venue_ids)
+    for r in stored.values():
+        theatre_langs |= set(r.languages or [])
+    live_ids = [v for v in venue_ids if v not in stored]
 
     async def no_languages() -> list[str]:
         return []
 
     # Every theatre page and the movie page at once, instead of one after another.
-    answers = await asyncio.gather(*(a.theatre_options(vid) for vid in venue_ids),
+    answers = await asyncio.gather(*(a.theatre_options(vid, city=city) for vid in live_ids),
                                    a.movie_languages(city, movie) if movie else no_languages(),
                                    return_exceptions=True)
-    for vid, got in zip(venue_ids, answers[:-1]):
+    for vid, got in zip(live_ids, answers[:-1]):
         if isinstance(got, SourceError):  # stored screens still answer
             live_error = got
             continue
@@ -136,6 +153,7 @@ async def watch_options(name: str, city: str, movie: str = "", venues: str = "",
         found, langs, vname = got
         theatre_langs |= set(langs)
         record_screens(s, name, vid, vname, found)
+        record_read(s, name, vid, vname, langs)
     screens = known_screens(s, name, venue_ids)
     movie_langs = answers[-1]
     if isinstance(movie_langs, SourceError):
@@ -144,7 +162,7 @@ async def watch_options(name: str, city: str, movie: str = "", venues: str = "",
         raise movie_langs
     if live_error and not screens and not movie_langs:
         raise _bad_gateway(live_error)
-    return {"languages": movie_langs or sorted(theatre_langs), "screens": screens}
+    return {"languages": movie_langs or sorted(theatre_langs), "screens": screens, "complete": True}
 
 
 @router.post("/sources/fake/release")

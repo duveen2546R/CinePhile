@@ -27,7 +27,16 @@ export type Watch = {
   last_error: string | null;
   next_poll_at?: string | null;
   interval_seconds?: number;
+  /** One movie, one date, one theatre: the card says Tickets Opened / Not Yet Released. */
+  strict?: boolean;
 };
+
+/** Strict watch (every District watch, and BookMyShow watches made since it went strict). */
+export const isStrict = (w: Watch) => w.strict ?? w.source === "district";
+
+const SITE_LABELS: Record<string, string> = { district: "District", bookmyshow: "BookMyShow" };
+/** "BookMyShow" for "bookmyshow". */
+export const siteLabel = (source?: string | null) => SITE_LABELS[source ?? "district"] ?? source ?? "District";
 
 /** Keep the open count consistent with the backend's completion rules. */
 export function bookingsConfirmed(w: Watch): boolean {
@@ -64,7 +73,9 @@ export type Health = {
   degraded: boolean;
 };
 
-export type Source = { name: string; label: string; health: Health | null };
+export type Source = { name: string; label: string; capabilities?: string[]; health: Health | null };
+/** Does this ticketing site offer a feature ("strict_watch", "screens", "theatre_day", "seat_alerts")? */
+export const can = (s: Source | undefined, capability: string) => !!s?.capabilities?.includes(capability);
 export type User = {
   id: number;
   email: string;
@@ -92,7 +103,11 @@ export type PremiumOrder = {
 };
 
 /** Premium seat alerts: one exact show (movie + theatre + screen + time). */
-export type SeatClass = { code: string; label: string; free: number; total: number; price: number | null };
+/** free/total are null when the site lists no counts (BookMyShow): `availability` says "filling fast" etc. */
+export type SeatClass = {
+  code: string; label: string; free: number | null; total: number | null; price: number | null;
+  availability?: string | null;
+};
 export type SeatShow = {
   session_id: string;
   show_datetime: string;
@@ -124,6 +139,7 @@ export type Opening = {
   found_at: string;
   booking_url: string | null;
   shows: OpeningShow[];
+  source?: string;
 };
 export type SeatRelease = {
   id: number;
@@ -151,6 +167,7 @@ export type Feed = { premium: boolean; mine: Opening[]; nearby: Opening[] | null
 export type HeldRow = { area: string; row: string; free: number; total: number };
 export type SeatWatch = {
   id: number;
+  source?: string;
   city_code: string;
   city_name: string | null;
   movie_id: string;
@@ -176,6 +193,7 @@ export type SeatWatch = {
   last_error: string | null;
 };
 export type NewSeatWatch = {
+  source?: string;
   city_code: string;
   city_name?: string;
   movie_id: string;
@@ -240,7 +258,8 @@ export type Screen = {
   formats: string[];
   last_seen?: string;
 };
-export type WatchOptions = { languages: string[]; screens: Screen[] };
+/** complete: every theatre was read in full recently (false = a live read may add screens). */
+export type WatchOptions = { languages: string[]; screens: Screen[]; complete?: boolean };
 
 let onUnauthorized: () => void = () => {};
 /** Called whenever the backend says the session is gone (expired or signed out elsewhere). */
@@ -300,8 +319,10 @@ export const api = {
   movieList: (source: string, city: string, refresh = false) =>
     req<MovieList>(`/sources/${source}/movie-list?${q({ city, ...(refresh ? { refresh: "true" } : {}) })}`),
   venues: (source: string, city: string) => req<Venue[]>(`/sources/${source}/venues?${q({ city })}`),
-  watchOptions: (source: string, city: string, movie: string, venues: string[]) =>
-    req<WatchOptions>(`/sources/${source}/watch-options?${q({ city, movie, venues: venues.join(",") })}`),
+  /** storedOnly: answer from the database only (instant), no request to the ticketing site. */
+  watchOptions: (source: string, city: string, movie: string, venues: string[], storedOnly = false) =>
+    req<WatchOptions>(`/sources/${source}/watch-options?${q({
+      city, movie, venues: venues.join(","), ...(storedOnly ? { stored_only: "true" } : {}) })}`),
   settings: () => req<AppSettings>("/settings"),
   notifications: () => req<NotificationLog[]>("/notifications?limit=20"),
   feed: () => req<Feed>("/feed"),
@@ -309,8 +330,8 @@ export const api = {
   premiumOrder: () => req<PremiumOrder>("/premium/order", { method: "POST" }),
   verifyPremium: (b: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
     req<PremiumStatus>("/premium/verify", { method: "POST", body: JSON.stringify(b) }),
-  seatShows: (movie: string, venue: string, day: string) =>
-    req<SeatShow[]>(`/seat-shows?${q({ movie, venue, day })}`),
+  seatShows: (movie: string, venue: string, day: string, source = "district", city = "") =>
+    req<SeatShow[]>(`/seat-shows?${q({ movie, venue, day, source, city })}`),
   seatWatches: () => req<SeatWatch[]>("/seat-watches"),
   createSeatWatch: (w: NewSeatWatch) =>
     req<SeatWatch>("/seat-watches", { method: "POST", body: JSON.stringify(w) }),

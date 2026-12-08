@@ -225,6 +225,12 @@ def _p(text_html: str, size: int = 17) -> str:
             f'letter-spacing:-0.1px;color:{SOFT};">{text_html}</p>')
 
 
+def _site(source: str | None) -> str:
+    """The ticketing site's display name ("BookMyShow", not "Bookmyshow")."""
+    from ..sources import label
+    return label(source or "district")
+
+
 def _accent(text: str) -> str:
     """A serif italic word inside a headline, like the site's statement."""
     return f'<em style="font-family:{SERIF};font-style:italic;font-weight:400;letter-spacing:-0.5px;">{_e(text)}</em>'
@@ -239,7 +245,7 @@ def _opened_block(e: ShowEvent, where: str, already: bool) -> str:
             "the day. Check before booking.") if likely else ""
     btn = ""
     if e.booking_url:
-        btn = ('<div style="padding-top:22px;">' + _button(f"Book on {e.source.title()}", e.booking_url) + "</div>")
+        btn = ('<div style="padding-top:22px;">' + _button(f"Book on {_site(e.source)}", e.booking_url) + "</div>")
     return (
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 26px;">'
         f'<tr><td bgcolor="{SURFACE}" style="background:{SURFACE};border-radius:8px;padding:22px 22px 24px;font-family:{SANS};">'
@@ -459,7 +465,7 @@ def render_seat_release(watch: dict, rows: list[dict], to: list[str]) -> EmailMe
         f'<div style="font-size:16px;color:{SOFT};line-height:1.5;">{_e(watch["venue_name"])}<br>{_e(screen)}<br>'
         f'{_e(show_line)}{" · " + _e(watch["language"]) if watch.get("language") else ""}</div>'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">{detail_rows}</table>'
-        + ('<div style="padding-top:22px;">' + _button("Pick your seats on District", watch["booking_url"]) + "</div>"
+        + ('<div style="padding-top:22px;">' + _button(f"Pick your seats on {_site(watch.get('source'))}", watch["booking_url"]) + "</div>"
            if watch.get("booking_url") else "")
         + "</td></tr></table>"
         + _p("Released seats go fast. They were held back by the theatre until now; other people get them too.", 15)
@@ -497,7 +503,7 @@ def render_seat_count_release(watch: dict, classes: list[dict], to: list[str]) -
         f'<div style="font-size:16px;color:{SOFT};line-height:1.5;">{_e(watch["venue_name"])}<br>{_e(screen)}<br>'
         f'{_e(show_line)}{" · " + _e(watch["language"]) if watch.get("language") else ""}</div>'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">{detail_rows}</table>'
-        + ('<div style="padding-top:22px;">' + _button("Pick your seats on District", watch["booking_url"]) + "</div>"
+        + ('<div style="padding-top:22px;">' + _button(f"Pick your seats on {_site(watch.get('source'))}", watch["booking_url"]) + "</div>"
            if watch.get("booking_url") else "")
         + "</td></tr></table>"
         + _p("We couldn't see which rows yet, so we're telling you straight away. If the row letters become "

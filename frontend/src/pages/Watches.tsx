@@ -1,13 +1,13 @@
 import { FormEvent, forwardRef, useEffect, useMemo, useState } from "react";
-import { api, bookingsConfirmed, City, fmtAgo, NewWatch, Opening, Source, Venue, Watch, WatchOptions } from "../api";
+import { api, bookingsConfirmed, can, City, fmtAgo, isStrict, NewWatch, Opening, siteLabel, Source, Venue, Watch, WatchOptions } from "../api";
 import { CityPicker, MoviePicker, TheatreList } from "../components/Pickers";
 import { Slab } from "../components/Type";
 
 const FORMAT_PRESETS = ["IMAX", "4DX", "Dolby", "ScreenX", "MX4D", "3D", "2D"];
 const LANGUAGES = ["English", "Hindi", "Tamil", "Telugu", "Malayalam", "Kannada", "Marathi", "Bengali"];
 const POSTERS = ["sky", "cream", "red", "paper"] as const;
-/** Each District theatre page is read on every check; keep checks fast. Matches the backend. */
-const DISTRICT_MAX_THEATRES = 1; // one theatre per watch
+/** Each theatre page is read on every check; keep checks fast. Matches the backend. */
+const STRICT_MAX_THEATRES = 1; // one theatre per watch
 
 const shortDate = (iso: string) =>
   new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
@@ -41,12 +41,12 @@ type Status = { text: string; detail?: string; tone: "open" | "maybe" | "wait" |
 /** Added (or its filters changed) and the first check hasn't come back yet. */
 const awaitingFirstCheck = (w: Watch) => w.active && !w.last_polled_at && !w.last_movie_status && !w.last_error;
 
-/** District: exactly two answers for your movie, date and theatre. Nothing in between. */
-function districtStatus(w: Watch): Status {
+/** Strict watches: exactly two answers for your movie, date and theatre. Nothing in between. */
+function strictStatus(w: Watch): Status {
   const range = dateRange(w);
   const forDates = range ? ` for ${range}` : "";
   if (awaitingFirstCheck(w))
-    return { text: "Checking…", detail: "Looking up your theatre and date on District now.", tone: "checking" };
+    return { text: "Checking…", detail: `Looking up your theatre and date on ${siteLabel(w.source)} now.`, tone: "checking" };
   if (bookingsConfirmed(w)) return { text: "Tickets Opened", detail: `Booking is live${forDates}${w.venue_ids.length ? " at your theatre" : ""}.`, tone: "open" };
   return {
     text: "Tickets Not Yet Released",
@@ -59,7 +59,7 @@ function districtStatus(w: Watch): Status {
 function watchStatus(w: Watch): Status {
   if (w.expired)
     return { text: "Date passed", detail: "Tickets didn't open for this date, so checking stopped.", tone: "wait" };
-  if (w.source === "district") return districtStatus(w);
+  if (isStrict(w)) return strictStatus(w);
   const range = dateRange(w);
   const forDates = !range ? "" : /^(from|until) /.test(range) ? ` ${range}` : ` for ${range}`;
   const city = w.city_name || w.city_code;
@@ -103,7 +103,7 @@ function chipLabel(w: Watch, st: Status): string {
   if (w.expired) return "Date passed";
   if (!w.active && !w.completed) return "Paused";
   if (st.tone === "checking") return "Checking";
-  if (w.source === "district") return st.tone === "open" ? "Opened" : "Not released";
+  if (isStrict(w)) return st.tone === "open" ? "Opened" : "Not released";
   if (st.tone === "open") return "Open";
   if (st.tone === "error") return "Check failed";
   return w.last_polled_at ? "Watching" : "New";
@@ -178,7 +178,7 @@ export function Posters({
         const title = w.movie_name || w.movie_query;
         const poster = w.movie_id ? posters[`${w.source}|${w.city_code}`]?.[w.movie_id] : undefined;
         const st: Status =
-          w.active || w.completed || w.expired || w.source === "district" ? watchStatus(w) : { text: "Paused", tone: "wait" };
+          w.active || w.completed || w.expired || isStrict(w) ? watchStatus(w) : { text: "Paused", tone: "wait" };
         return (
           <article key={w.id} className={`poster-card ${w.active || w.completed || w.expired ? "" : "paused"}`}>
             <div
@@ -213,7 +213,7 @@ export function Posters({
               )}
               <div className="poster-foot">
                 <span className="poster-city">{w.city_name || w.city_code}</span>
-                {w.source !== "district" && (
+                {!isStrict(w) && (
                   <span className="poster-formats">{w.formats.length ? w.formats.join(" / ") : "Any format"}</span>
                 )}
               </div>
@@ -235,7 +235,7 @@ export function Posters({
                       return (
                         <span key={vid} className="fact-theatre">
                           {venueNames[`${w.source}|${w.city_code}`]?.[vid] ?? `Theatre ${vid}`}
-                          {w.source === "district" && (
+                          {isStrict(w) && (
                             <small>{scr.length ? `Screen${scr.length === 1 ? "" : "s"}: ${scr.join(", ")}` : "Any screen"}</small>
                           )}
                         </span>
@@ -254,7 +254,7 @@ export function Posters({
                 <dt>Language</dt>
                 <dd>{w.language || "Any language"}</dd>
               </div>
-              {w.source !== "district" && w.formats.length > 0 && (
+              {!isStrict(w) && w.formats.length > 0 && (
                 <div>
                   <dt>Format</dt>
                   <dd>{w.formats.join(", ")}</dd>
@@ -370,32 +370,45 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
     }, [source, city]);
 
 
-    const district = source === "district";
+    const site = sources.find((s) => s.name === source);
+    const label = site?.label ?? siteLabel(source);
+    // Strict sites (District, BookMyShow): one movie, one date, one theatre, real screens.
+    const strict = can(site, "strict_watch") || (!site?.capabilities && source === "district");
 
-    // District: the real screens at the chosen theatres and the movie's language versions.
+    // The real screens at the chosen theatres and the movie's language versions.
     const venueKey = venueIds.join(",");
     useEffect(() => {
-      if (!district || !city || (!movie && !venueIds.length)) {
+      if (!strict || !city || (!movie && !venueIds.length)) {
         setOptions(null);
         return;
       }
       let live = true;
+      let gotLive = false;
       setOptionsLoading(true);
+      // 1. Instantly: the screens already stored in the database (no request to the site).
+      api
+        .watchOptions(source, city, movie?.id ?? "", venueIds, true)
+        .then((o) => live && !gotLive && (o.screens.length || o.languages.length) && setOptions(o))
+        .catch(() => {});
+      // 2. In the background: the live read, which adds new screens and the movie's languages.
       api
         .watchOptions(source, city, movie?.id ?? "", venueIds)
-        .then((o) => live && setOptions(o))
-        .catch(() => live && setOptions(null))
+        .then((o) => {
+          gotLive = true;
+          if (live) setOptions(o);
+        })
+        .catch(() => {}) // keep what the database showed
         .finally(() => live && setOptionsLoading(false));
       return () => {
         live = false;
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [district, source, city, movie?.id, venueKey]);
+    }, [strict, source, city, movie?.id, venueKey]);
     useEffect(() => {
       // drop screens of theatres that were unticked
       setScreens((cur) => cur.filter((k) => venueIds.includes(k.split(":")[0])));
     }, [venueKey]); // eslint-disable-line react-hooks/exhaustive-deps
-    const languageChoices = district && options?.languages.length ? options.languages : LANGUAGES;
+    const languageChoices = strict && options?.languages.length ? options.languages : LANGUAGES;
 
     const cityName = useMemo(() => cities.find((c) => c.code === city)?.name, [cities, city]);
     const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -405,9 +418,9 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
       setError(null);
       if (!city) return setError("Choose a city.");
       if (!movie) return setError("Pick a movie from the list, or paste its link from the ticketing site.");
-      if (district && !showDate) return setError("Choose the ticketing date.");
-      if (district && !venueIds.length) return setError("Choose at least one theatre.");
-      if (district && venueIds.length > DISTRICT_MAX_THEATRES)
+      if (strict && !showDate) return setError("Choose the ticketing date.");
+      if (strict && !venueIds.length) return setError("Choose at least one theatre.");
+      if (strict && venueIds.length > STRICT_MAX_THEATRES)
         return setError("Choose one theatre. Add another watch for another theatre.");
       const body: NewWatch = {
         source,
@@ -417,10 +430,10 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
         movie_id: movie.id,
         movie_name: movie.name,
         venue_ids: venueIds,
-        // District watches pick real screens instead of format names.
-        formats: district ? [] : formats,
+        // Strict watches pick real screens instead of format names.
+        formats: strict ? [] : formats,
         language: language || undefined,
-        screens: district ? screens : [],
+        screens: strict ? screens : [],
         // one fixed date: the backend's range is that single day
         date_from: showDate || undefined,
         date_to: showDate || undefined,
@@ -463,23 +476,21 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
             </label>
           )}
         </div>
-        {source === "district" && (
+        {strict ? (
           <p className="hint source-note">
-            Pick the movie, the ticketing date and your theatre, then optionally a language and the exact screens.
-            Watching another theatre too? Add a second watch. Each watch shows one of two answers: Tickets Opened or Tickets Not Yet
-            Released. We check about every 15 seconds.
+            Pick the movie, the ticketing date and your theatre on {label}, then optionally a language and the exact
+            screens. Watching another theatre too? Add a second watch. Each watch shows one of two answers: Tickets
+            Opened or Tickets Not Yet Released. We check about every 15 seconds.
           </p>
-        )}
-        {source === "bookmyshow" && (
+        ) : (
           <p className="hint source-note">
-            BookMyShow checks available dates and language versions. Choose a movie and optionally narrow your
-            alerts to a theatre, format, language, or date.
+            Choose a movie and optionally narrow your alerts to a theatre, format, language, or date.
           </p>
         )}
 
         <MoviePicker source={source} city={city} value={movie} onPick={setMovie} inputRef={movieRef} />
 
-        {!district && <fieldset>
+        {!strict && <fieldset>
           <legend>Formats</legend>
           <div className="chips">
             {[...FORMAT_PRESETS, ...formats.filter((f) => !FORMAT_PRESETS.includes(f))].map((f) => (
@@ -520,28 +531,28 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
                 <option key={l}>{l}</option>
               ))}
             </select>
-            {district && (
+            {strict && (
               <span className="hint">
                 {optionsLoading
                   ? "Loading this movie's languages…"
                   : options?.languages.length
-                    ? "Leave on Any language to hear about every version District lists."
+                    ? `Leave on Any language to hear about every version ${label} lists.`
                     : "Leave on Any language to hear about every version."}
               </span>
             )}
           </label>
           <label>
-            {district ? "Ticketing date (required)" : "Date"}
-            <input type="date" value={showDate} min={today} required={district}
+            {strict ? "Ticketing date (required)" : "Date"}
+            <input type="date" value={showDate} min={today} required={strict}
               onChange={(e) => setShowDate(e.target.value)} />
             <span className="hint">
-              {district ? "The day you want tickets for." : "The day you want to watch. Leave empty for any date."}
+              {strict ? "The day you want tickets for." : "The day you want to watch. Leave empty for any date."}
             </span>
           </label>
         </div>
 
         <fieldset>
-          <legend>{district ? `Theatre in ${cityName ?? "this city"} (required)` : `Theatres in ${cityName ?? "this city"}`}</legend>
+          <legend>{strict ? `Theatre in ${cityName ?? "this city"} (required)` : `Theatres in ${cityName ?? "this city"}`}</legend>
           {!city ? (
             <span className="hint">Enter the city to see its theatres.</span>
           ) : <TheatreList
@@ -551,21 +562,21 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
             selected={venueIds}
             onToggle={(id) => {
               setError(null);
-              // District: one theatre per watch, so picking another one replaces it.
-              if (district) return setVenueIds(venueIds.includes(id) ? [] : [id]);
+              // Strict watches: one theatre per watch, so picking another one replaces it.
+              if (strict) return setVenueIds(venueIds.includes(id) ? [] : [id]);
               setVenueIds(toggle(venueIds, id));
             }}
-            sourceLabel={sources.find((s) => s.name === source)?.label}
-            single={district}
+            sourceLabel={label}
+            single={strict}
           />}
           {!venueIds.length && venues.length > 0 && (
             <span className="hint">
-              {district ? "Choose your theatre." : "Leave all unticked to watch every theatre."}
+              {strict ? "Choose your theatre." : "Leave all unticked to watch every theatre."}
             </span>
           )}
         </fieldset>
 
-        {district && venueIds.length > 0 && (
+        {strict && venueIds.length > 0 && (
           <fieldset>
             <legend>Screens</legend>
             {venueIds.map((vid) => {
@@ -603,6 +614,7 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
               );
             })}
             <span className="hint">
+              {optionsLoading && (options?.screens.length ?? 0) > 0 ? "Checking for new screens… " : ""}
               Leave all off to accept any screen at that theatre. Screens are remembered as we see them, so the list
               grows over time.
             </span>
@@ -615,7 +627,7 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
           </p>
         )}
         <p className="hint">
-          {district
+          {strict
             ? "Monitoring stops once tickets open for your date at your theatre."
             : "Monitoring stops once bookings matching your choices are confirmed open."}
         </p>

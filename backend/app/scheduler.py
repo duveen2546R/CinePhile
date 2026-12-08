@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import logging
 
 import httpx
@@ -39,7 +40,7 @@ from .notify.email import render_degraded, render_digest
 from .notify.service import Mail, send_many
 from .sources import get_adapter
 from .sources.base import Show, ShowSnapshot, SourceError, WatchSpec, default_fetch_key
-from .theatres import record_screens
+from .theatres import record_from_shows, record_screens
 from .timeutil import IST, now_ist
 
 log = logging.getLogger("cinephile.poller")
@@ -431,10 +432,13 @@ class Poller:
 
         # Once per fetch, however many people are watching.
         self._record_success(source)
-        if snap.venue_screens:
-            with Session(db.engine) as s:
+        # Every screen this check saw goes to the database (new screens, new formats, labels).
+        with Session(db.engine) as s:
+            if snap.venue_screens:
                 for vid, (vname, screens) in snap.venue_screens.items():
                     record_screens(s, source, vid, vname, screens)
+            else:  # a movie-wide check: its shows still name their screens
+                record_from_shows(s, source, snap.shows)
         day_and_venues = theatre_day_of(key)
         if snap.all_movies and day_and_venues:
             # Spot movies newly opened at this theatre and date (premium "Just opened" feed).
@@ -455,6 +459,8 @@ class Poller:
         if snap.all_movies:
             # A shared theatre + date check holds every movie there; keep only this watch's.
             snap = get_adapter(source).narrow_snapshot(snap, spec)
+            if inspect.isawaitable(snap):  # BookMyShow may look up the movie's id group first
+                snap = await snap
         result = PollResult(watch_id, ok=True, movie_status=snap.movie_status)
 
         with Session(db.engine, expire_on_commit=False) as s:

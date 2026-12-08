@@ -1,4 +1,4 @@
-import { fmtAgo, Opening, OpeningShow, SeatRelease } from "../api";
+import { fmtAgo, Opening, OpeningShow, SeatRelease, siteLabel } from "../api";
 
 /** "Tue, 16 Dec" */
 const dayLabel = (iso: string | null) =>
@@ -43,7 +43,7 @@ function OpeningCard({ o }: { o: Opening }) {
       )}
       {o.booking_url && (
         <div className="text-actions">
-          <a className="btn-black small" href={o.booking_url} target="_blank" rel="noreferrer">Book on District</a>
+          <a className="btn-black small" href={o.booking_url} target="_blank" rel="noreferrer">Book on {siteLabel(o.source)}</a>
         </div>
       )}
     </article>

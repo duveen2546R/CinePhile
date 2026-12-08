@@ -38,8 +38,30 @@ def test_language_is_optional():
     assert WatchCreate(**{**FULL, "language": "  "}).language is None
 
 
+def test_bookmyshow_watches_are_strict_too():
+    full = {**FULL, "source": "bookmyshow", "city_code": "HYD", "movie_id": "ET00472260",
+            "venue_ids": ["ACAS"], "screens": ["ACAS:SCREEN 1"]}
+    w = WatchCreate(**full, formats=["IMAX"])
+    assert w.date_to == w.date_from and w.formats == []
+    with pytest.raises(ValidationError, match="BookMyShow watches need a ticketing date"):
+        WatchCreate(**{**full, "date_from": None})
+    with pytest.raises(ValidationError, match="BookMyShow watches need at least one theatre"):
+        WatchCreate(**{**full, "venue_ids": [], "screens": []})
+
+
+def test_old_flexible_bookmyshow_watches_are_grandfathered():
+    from app.schemas import is_strict_watch
+    from datetime import date
+    d1, d2 = date(2026, 12, 20), date(2026, 12, 22)
+    assert not is_strict_watch("bookmyshow", "ET00000001", ["A", "B"], d1, d1)
+    assert not is_strict_watch("bookmyshow", "ET00000001", ["A"], d1, d2)
+    assert not is_strict_watch("bookmyshow", "ET00000001", ["A"], d1, d1, ["IMAX"])
+    assert is_strict_watch("bookmyshow", "ET00000001", ["A"], d1, d1)
+    assert is_strict_watch("district", None, [], None, None)
+
+
 def test_other_sources_keep_optional_filters():
-    w = WatchCreate(source="bookmyshow", city_code="MUMBAI", movie_query="Dune")
+    w = WatchCreate(source="fake", city_code="MUMBAI", movie_query="Dune")
     assert w.date_from is None and w.venue_ids == []
 
 

@@ -23,10 +23,12 @@ class BookMyShowTransport(httpx.AsyncBaseTransport):
             self._session = AsyncSession(impersonate="chrome", timeout=(10, 20), **kwargs)
         # curl supplies the User-Agent and compression headers matching its profile.
         headers = {k: v for k, v in request.headers.items()
-                   if k not in {"user-agent", "accept-encoding", "host", "connection"}}
+                   if k not in {"user-agent", "accept-encoding", "host", "connection", "content-length"}}
+        body = await request.aread()  # POST bodies (the seat map's form) must reach curl too
         try:
             response = await self._session.request(
                 request.method, str(request.url), headers=headers, allow_redirects=False,
+                **({"data": body} if body else {}),
             )
         except RequestsError as exc:
             # curl's message can quote the proxy URL, password included: never pass it on.

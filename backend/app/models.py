@@ -254,6 +254,18 @@ class TheatreScreen(SQLModel, table=True):
     last_seen: NaiveDatetime = Field(default_factory=now_ist)
 
 
+class TheatreRead(SQLModel, table=True):
+    """When a theatre's screens were last read in full for the watch form (see app/theatres.py)."""
+
+    __tablename__ = "theatre_reads"
+
+    source: str = Field(primary_key=True)
+    venue_id: str = Field(primary_key=True)
+    venue_name: Optional[str] = None
+    languages: list[str] = Field(default_factory=list, sa_column=Column(JSONType, nullable=False))
+    read_at: NaiveDatetime = Field(default_factory=now_ist)
+
+
 class NotificationLog(SQLModel, table=True):
     __tablename__ = "notification_logs"
 

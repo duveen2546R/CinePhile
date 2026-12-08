@@ -18,6 +18,7 @@ from sqlmodel import Session, col, select
 
 from .diff import apply_filters
 from .models import ShowEvent, Snapshot, TheatreDayMovies, TheatreOpening, User, Watch
+from .sources import get_adapter
 from .sources.base import Show, ShowSnapshot
 from .timeutil import now_ist
 
@@ -111,7 +112,13 @@ def nearby_openings(s: Session, user: User, limit: int = 50) -> list[dict]:
         if day is None or day < now.date():
             continue
         for vid in w.venue_ids or []:
-            watched.setdefault((w.source, vid, day), set()).add(w.movie_id or "")
+            mine = watched.setdefault((w.source, vid, day), set())
+            mine.add(w.movie_id or "")
+            # A site may list theatre shows under another id for the same movie (BookMyShow
+            # groups every language and format of a movie under one EG… id).
+            key_of = getattr(get_adapter(w.source), "movie_key", None)
+            if key_of and w.movie_id:
+                mine.add(key_of(w.movie_id))
     if not watched:
         return []
     rows = s.exec(select(TheatreOpening).where(col(TheatreOpening.venue_id).in_({k[1] for k in watched}),

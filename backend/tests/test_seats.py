@@ -64,6 +64,7 @@ class FakeDistrict:
     """Shows and seat maps under the test's control; counts seat-map reads."""
 
     name, label = "district", "District"
+    capabilities = frozenset({"strict_watch", "screens", "theatre_day", "seat_alerts"})
 
     def __init__(self):
         self.when = (now_ist() + timedelta(days=1)).replace(hour=20, minute=0, second=0, microsecond=0)
@@ -81,7 +82,7 @@ class FakeDistrict:
                            screen_label=None, format="2D", language="Tamil", enc_session_id="enc",
                            areas=(SeatArea("EL", "ELITE", self.free, 449, 183.8),))
 
-    async def cinema_sessions(self, venue, day):
+    async def cinema_sessions(self, venue, day, city=None):
         return [] if self.gone else [self.show(), self.show("42237", content="999")]
 
     async def seat_map(self, show):
@@ -376,3 +377,31 @@ def test_card_says_whether_the_seat_map_was_ever_read(district, sender):
         assert bob.get("/api/seat-watches").json()[0]["map_read"] is True
     finally:
         bob.__exit__(None, None, None)
+
+
+def test_checks_of_the_same_show_never_overlap(district, sender):
+    """The seat timer and a new follower's first check can start together: the slow seat-map
+    read must not let both save the show's first snapshot."""
+    c = _client()
+    try:
+        c.post("/api/seat-watches", json=_body(district))
+        with Session(db.engine) as s:
+            for snap in s.exec(select(SeatSnapshot)).all():
+                s.delete(snap)
+            s.commit()
+        slow_map = district.seat_map
+
+        async def slow(show):
+            await asyncio.sleep(0.05)
+            return await slow_map(show)
+        district.seat_map = slow
+        checker = SeatChecker()
+        subj = checker.subjects()[0]
+
+        async def both():
+            await asyncio.gather(checker.check(subj, force_map=True), checker.check(subj, force_map=True))
+        asyncio.run(both())
+        with Session(db.engine) as s:
+            assert len(s.exec(select(SeatSnapshot)).all()) == 1
+    finally:
+        c.__exit__(None, None, None)

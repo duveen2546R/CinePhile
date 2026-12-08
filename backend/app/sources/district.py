@@ -44,7 +44,12 @@ from .base import (
     BOOKABLE,
     COMING_SOON,
     NOT_LISTED,
+    SCREENS,
+    SEAT_ALERTS,
+    STRICT_WATCH,
+    THEATRE_DAY,
     City,
+    ListCache,
     Movie,
     Show,
     ShowSnapshot,
@@ -52,6 +57,7 @@ from .base import (
     Throttle,
     Venue,
     WatchSpec,
+    theatre_screens,
 )
 
 BASE_URL = "https://www.district.in"
@@ -79,6 +85,7 @@ CITIES_TTL = 24 * 3600
 VENUES_TTL = 6 * 3600
 MOVIES_TTL = 15 * 60
 CINEMA_TTL = 10  # theatre pages: shared by watches, re-read at most every 10 s (each check)
+OPTION_DATES = 4  # the watch form's screen list reads the theatre's first few open dates
 MAX_THEATRE_PAGES = 5  # new watches have one theatre (schemas.DISTRICT_MAX_THEATRES); older ones up to 5
 
 _CARD_RE = re.compile(
@@ -251,9 +258,10 @@ class SeatArea:
 
     code: str
     label: str
-    avail: int
-    total: int
+    avail: Optional[int]      # None when the site gives no count (BookMyShow: read from the seat map)
+    total: Optional[int]
     price: Optional[float] = None
+    availability: Optional[str] = None  # "available", "filling fast"… when there's no count
 
 
 @dataclass(frozen=True)
@@ -370,22 +378,6 @@ def _premium_label(s: dict[str, Any]) -> Optional[str]:
     return label.upper() or None
 
 
-def theatre_screens(shows: list[Show]) -> list[dict]:
-    """[{name: "SCREEN 1", label: "BIGPIX", formats: ["2D", ...]}, ...] seen in a theatre's
-    sessions. label is None for an ordinary screen."""
-    found: dict[str, set[str]] = {}
-    labels: dict[str, str] = {}
-    for s in shows:
-        if s.screen:
-            name = " ".join(s.screen.upper().split())
-            found.setdefault(name, set()).add(s.format)
-            if s.screen_label:
-                labels.setdefault(name, s.screen_label)
-
-    def order(name: str):
-        num = re.search(r"\d+", name)
-        return (int(num.group()) if num else 10_000, name)
-    return [{"name": n, "label": labels.get(n), "formats": sorted(found[n])} for n in sorted(found, key=order)]
 
 
 def _availability(s: dict[str, Any]) -> Optional[str]:
@@ -454,16 +446,15 @@ def parse_movie_page(page: str, *, movie_id: str, page_url: str) -> ShowSnapshot
 # --------------------------------------------------------------------------- adapter
 
 
-class DistrictAdapter:
+class DistrictAdapter(ListCache):
     name = "district"
     label = "District"
+    capabilities = frozenset({STRICT_WATCH, SCREENS, THEATRE_DAY, SEAT_ALERTS})
 
     def __init__(self, min_interval: float = 4.0, client: httpx.AsyncClient | None = None):
         self.throttle = Throttle(min_interval)  # background watch checks
         self.browse_throttle = Throttle(min(BROWSE_INTERVAL, min_interval))  # someone is waiting
-        self._locks: dict[str, asyncio.Lock] = {}
-        self._refreshing: set[str] = set()
-        self._tasks: set[asyncio.Task] = set()
+        self._init_list_cache()
         self.client = client or httpx.AsyncClient(
             timeout=httpx.Timeout(25.0, connect=10.0),
             follow_redirects=True,
@@ -500,27 +491,6 @@ class DistrictAdapter:
     # ---- lists for the watch form: cached, served stale while refreshing, one download
     #      per key even when several people ask at once.
 
-    def _lock(self, key: str) -> asyncio.Lock:
-        return self._locks.setdefault(key, asyncio.Lock())
-
-    def _refresh_later(self, key: str, load) -> None:
-        """Refresh an expired list in the background; the caller gets the cached copy now."""
-        if key in self._refreshing:
-            return
-        self._refreshing.add(key)
-
-        async def run():
-            try:
-                async with self._lock(key):
-                    await load()
-            except Exception as e:  # noqa: BLE001 - the stale copy stays in use
-                log.info("background refresh of %s failed: %s", key, e)
-            finally:
-                self._refreshing.discard(key)
-
-        task = asyncio.get_running_loop().create_task(run())
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
 
     async def list_cities(self) -> list[City]:
         if self._cities and time.monotonic() - self._cities[0] < CITIES_TTL:
@@ -703,7 +673,12 @@ class DistrictAdapter:
         self._cinema_days[key] = (time.monotonic(), result)
         return result
 
-    async def cinema_sessions(self, cinema_id: str, day) -> list[ShowSession]:
+    async def seat_movie_key(self, city_code: str, movie_id: str) -> Optional[str]:
+        """The id a show's content_id is compared with: District's content id (MV123 -> 123)."""
+        m = re.fullmatch(r"MV(\d+)", (movie_id or "").strip())
+        return m.group(1) if m else None
+
+    async def cinema_sessions(self, cinema_id: str, day, city: Optional[str] = None) -> list[ShowSession]:
         """Every show at a theatre on `day`, with seat classes. Shares the 10 s theatre-page
         cache with the watch checks, so it costs nothing extra when they run."""
         await self.cinema_day(cinema_id, day)
@@ -744,15 +719,24 @@ class DistrictAdapter:
             raise SourceError("District's seat map had no seats (layout changed?)")
         return rows
 
-    async def theatre_options(self, cinema_id: str) -> tuple[list[dict], list[str], Optional[str]]:
-        """(screens, languages, theatre name) at a theatre, from its own page (first open date)."""
+    async def theatre_options(self, cinema_id: str, city: Optional[str] = None) -> tuple[list[dict], list[str], Optional[str]]:
+        """(screens, languages, theatre name) at a theatre, from its own pages for its first few
+        open dates: a screen may have no show on the first date but several on the next."""
         cached = self._first_pages.get(str(cinema_id))
         if cached and time.monotonic() - cached[0] < VENUES_TTL:
             dates, shows = cached[1]
         else:
             page_url = f"{BASE_URL}/movies/cinema-CD{cinema_id}"
             status, page = await self._get(page_url, browse=True)
-            dates, shows = parse_cinema_day(page, cinema_id, booking_url=page_url) if status == 200 else (set(), [])
+            dates, first = parse_cinema_day(page, cinema_id, booking_url=page_url) if status == 200 else (set(), [])
+            shows = list(first)
+            seen = {sh.show_datetime.date() for sh in first}
+            for day in sorted(d for d in dates if d not in seen)[:OPTION_DATES - 1]:
+                status, page = await self._get(f"{page_url}?fromdate={day.isoformat()}",
+                                               dated_theatre_page=True, browse=True)
+                if status == 200:
+                    shows += [sh for sh in parse_cinema_day(page, cinema_id, booking_url=page_url)[1]
+                              if sh.show_datetime.date() == day]
             self._first_pages[str(cinema_id)] = (time.monotonic(), (dates, shows))
         langs = sorted({s.language for s in shows if s.language})
         return theatre_screens(shows), langs, (shows[0].venue_name if shows else None)

@@ -5,31 +5,54 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, model_validator
 
-# District watches always name one movie, one date and at least one theatre, so the
-# card can say exactly "Tickets Opened" or "Tickets Not Yet Released". Each theatre's
-# page is read on every check, so the count is capped to keep checks fast.
-DISTRICT_MAX_THEATRES = 1  # one theatre per watch; add another watch for another theatre
+# Strict watches (District, BookMyShow) always name one movie, one date and one theatre,
+# so the card can say exactly "Tickets Opened" or "Tickets Not Yet Released". Each
+# theatre's page is read on every check, so the count is capped to keep checks fast.
+STRICT_MAX_THEATRES = 1  # one theatre per watch; add another watch for another theatre
+DISTRICT_MAX_THEATRES = STRICT_MAX_THEATRES  # old name, kept for imports
 
 
-def district_problem(movie_id: Optional[str], venue_ids: list[str],
-                     date_from: Optional[date], date_to: Optional[date],
-                     language: Optional[str] = None, screens: Optional[list[str]] = None) -> Optional[str]:
-    """Why a District watch is incomplete, or None if it has everything it needs."""
+def is_strict_source(source: str) -> bool:
+    from .sources import capabilities
+    from .sources.base import STRICT_WATCH
+    return STRICT_WATCH in capabilities(source)
+
+
+def strict_watch_problem(movie_id: Optional[str], venue_ids: list[str],
+                         date_from: Optional[date], date_to: Optional[date],
+                         language: Optional[str] = None, screens: Optional[list[str]] = None,
+                         site: str = "District") -> Optional[str]:
+    """Why a strict watch is incomplete, or None if it has everything it needs."""
     if not (movie_id or "").strip():
-        return "District watches need a movie picked from the list"
+        return f"{site} watches need a movie picked from the list"
     if not date_from or not date_to:
-        return "District watches need a ticketing date"
+        return f"{site} watches need a ticketing date"
     if date_from != date_to:
-        return "District watches need a single ticketing date"
+        return f"{site} watches need a single ticketing date"
     if not venue_ids:
-        return "District watches need at least one theatre"
-    if len(venue_ids) > DISTRICT_MAX_THEATRES:
-        return (f"District watches can check at most {DISTRICT_MAX_THEATRES} theatre"
-                f"{'' if DISTRICT_MAX_THEATRES == 1 else 's'}. Add another watch for another theatre.")
+        return f"{site} watches need at least one theatre"
+    if len(venue_ids) > STRICT_MAX_THEATRES:
+        return (f"{site} watches can check at most {STRICT_MAX_THEATRES} theatre"
+                f"{'' if STRICT_MAX_THEATRES == 1 else 's'}. Add another watch for another theatre.")
     for s in screens or []:
         if ":" not in s or s.split(":", 1)[0] not in venue_ids:
             return "Each screen must belong to one of the chosen theatres"
     return None
+
+
+district_problem = strict_watch_problem  # old name, kept for imports
+
+
+def is_strict_watch(source: str, movie_id, venue_ids, date_from, date_to, formats=()) -> bool:
+    """Is this watch run the strict way? Every District watch is. A BookMyShow watch made
+    before BookMyShow went strict (date ranges, several theatres, format names) keeps its
+    flexible behaviour until it finishes."""
+    if not is_strict_source(source):
+        return False
+    if source == "district":
+        return True
+    return (bool((movie_id or "").strip()) and bool(date_from) and date_to == date_from
+            and len(venue_ids or []) == 1 and not formats)  # same rule as BookMyShowAdapter._theatre_day
 
 
 class WatchCreate(BaseModel):
@@ -51,13 +74,14 @@ class WatchCreate(BaseModel):
     def _dates(self):
         if self.date_from and self.date_to and self.date_to < self.date_from:
             raise ValueError("date_to is before date_from")
-        if self.source == "district":
+        if is_strict_source(self.source):
+            from .sources import label
             self.date_to = self.date_to or self.date_from
-            # District watches pick real screens instead of format names.
+            # Strict watches pick real screens instead of format names.
             self.formats = []
             self.language = (self.language or "").strip() or None
-            problem = district_problem(self.movie_id, self.venue_ids, self.date_from, self.date_to,
-                                       self.language, self.screens)
+            problem = strict_watch_problem(self.movie_id, self.venue_ids, self.date_from, self.date_to,
+                                           self.language, self.screens, site=label(self.source))
             if problem:
                 raise ValueError(problem)
         return self

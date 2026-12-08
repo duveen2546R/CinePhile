@@ -324,3 +324,22 @@ async def test_date_watch_reads_the_dated_theatre_page(language, screens, opened
     # the dated theatre page is the only request: the movie page isn't needed any more
     assert seen == ["https://www.district.in/movies/cinema-CD333?fromdate=2026-12-20"]
     await a.aclose()
+
+
+async def test_screen_list_reads_the_next_open_dates_too():
+    """A screen with no show on the theatre's first open date must still be offered."""
+    asked = []
+    dates = ["2026-12-20", "2026-12-21", "2026-12-22"]
+
+    def handler(req):
+        asked.append(str(req.url).split("cinema-CD333", 1)[1])
+        day = req.url.params.get("fromdate") or "2026-12-20"
+        audi = {"2026-12-20": "AUDI 1", "2026-12-21": "AUDI 4", "2026-12-22": "AUDI 9"}[day]
+        return httpx.Response(200, text=dated_cinema_page(
+            333, dates, [dsession(207332, f"{day}T19:45:00", "2D", "Tamil", audi)], {"207332": "Dune"}))
+
+    a = _adapter(handler)
+    screens, _, _ = await a.theatre_options("333")
+    assert [s["name"] for s in screens] == ["AUDI 1", "AUDI 4", "AUDI 9"]
+    assert asked == ["", "?fromdate=2026-12-21", "?fromdate=2026-12-22"]
+    await a.aclose()

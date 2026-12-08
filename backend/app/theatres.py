@@ -7,6 +7,8 @@ is still offered, and its formats accumulate (AUDI 5: IMAX 2D + IMAX 3D).
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import logging
 import re
 
@@ -56,6 +58,24 @@ def record_screens(s: Session, source: str, venue_id: str, venue_name: str | Non
         log.exception("could not store screens for %s/%s", source, venue_id)
 
 
+def record_from_shows(s: Session, source: str, shows) -> int:
+    """Store every screen in a list of shows (Show or seat-alert sessions), per theatre.
+    Called by every check that sees screens, so new screens, new formats on a screen and
+    premium labels reach the database the first time any check sees them. Returns the
+    number of theatres updated."""
+    from .sources.base import theatre_screens
+    by_venue: dict[str, list] = {}
+    names: dict[str, str] = {}
+    for sh in shows or []:
+        vid = str(getattr(sh, "venue_id", None) or getattr(sh, "cinema_id", None) or "")
+        if vid and getattr(sh, "screen", None):
+            by_venue.setdefault(vid, []).append(sh)
+            names.setdefault(vid, getattr(sh, "venue_name", None))
+    for vid, venue_shows in by_venue.items():
+        record_screens(s, source, vid, names.get(vid), theatre_screens(venue_shows))
+    return len(by_venue)
+
+
 def known_screens(s: Session, source: str, venue_ids: list[str]) -> list[dict]:
     """[{venue_id, name, formats, last_seen}] stored for these theatres, screen-number order."""
     if not venue_ids:
@@ -66,3 +86,39 @@ def known_screens(s: Session, source: str, venue_ids: list[str]) -> list[dict]:
     rows = sorted(rows, key=lambda r: (order.get(r.venue_id, 99), _order(r.screen)))
     return [{"venue_id": r.venue_id, "name": r.screen, "label": r.label, "formats": list(r.formats or []),
              "last_seen": r.last_seen.isoformat()} for r in rows]
+
+
+# --------------------------------------------------------------------------- full reads
+
+READ_FRESH = timedelta(hours=12)  # a theatre's screens are read from the site again after this
+
+
+def fresh_reads(s: Session, source: str, venue_ids: list[str], any_age: bool = False) -> dict[str, "TheatreRead"]:
+    """Theatres whose screens were read in full within READ_FRESH (or ever, with any_age):
+    {venue id: read}. Empty if the theatre_reads table doesn't exist yet (then the form reads live)."""
+    from datetime import datetime
+    from .models import TheatreRead
+    if not venue_ids:
+        return {}
+    cutoff = datetime.min if any_age else now_ist() - READ_FRESH
+    try:
+        rows = s.exec(select(TheatreRead).where(TheatreRead.source == source,
+                                                col(TheatreRead.venue_id).in_([str(v) for v in venue_ids]))).all()
+    except Exception:  # noqa: BLE001 - table not created yet (run `make db-schema`)
+        s.rollback()
+        return {}
+    return {r.venue_id: r for r in rows if r.read_at >= cutoff}
+
+
+def record_read(s: Session, source: str, venue_id: str, venue_name: str | None, languages: list[str]) -> None:
+    """Remember that this theatre was just read in full. Never raises: it only saves requests."""
+    from .models import TheatreRead
+    try:
+        row = s.get(TheatreRead, (source, str(venue_id))) or TheatreRead(source=source, venue_id=str(venue_id))
+        row.venue_name = venue_name or row.venue_name
+        row.languages = sorted(set(languages))
+        row.read_at = now_ist()
+        s.add(row)
+        s.commit()
+    except Exception:  # noqa: BLE001 - table missing or a parallel insert: the next read retries
+        s.rollback()

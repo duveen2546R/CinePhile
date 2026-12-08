@@ -459,6 +459,7 @@ function Home({
               <button className="notice-close" aria-label="Close" onClick={() => setAddingSeat(false)}>×</button>
             </div>
             <SeatForm
+              sources={sources}
               onCreated={(w) => {
                 setSeatWatches((prev) => [w, ...prev.filter((x) => x.id !== w.id)]);
                 setAddingSeat(false);

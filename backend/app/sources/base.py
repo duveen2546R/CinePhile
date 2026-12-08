@@ -7,6 +7,8 @@ a new source means writing one adapter and nothing else.
 from __future__ import annotations
 
 import asyncio
+import logging
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
@@ -147,9 +149,18 @@ class SourceError(Exception):
         self.retry_after = retry_after
 
 
+# What a source can do beyond the basics. The API reports these per source, and the app
+# switches features on by capability instead of by site name.
+STRICT_WATCH = "strict_watch"  # watches name one movie, one date and one theatre
+SCREENS = "screens"            # real screen names per theatre (the screen picker)
+THEATRE_DAY = "theatre_day"    # one page per theatre + date lists every movie (shared checks)
+SEAT_ALERTS = "seat_alerts"    # seat classes and the seat map of one show (premium)
+
+
 class SourceAdapter(Protocol):
     name: str
     label: str
+    capabilities: frozenset[str]
 
     async def list_cities(self) -> list[City]: ...
 
@@ -182,3 +193,55 @@ class Throttle:
     async def __aexit__(self, *exc):
         self._last = time.monotonic()
         self._lock.release()
+
+
+def theatre_screens(shows: list[Show]) -> list[dict]:
+    """[{name: "SCREEN 1", label: "BIGPIX", formats: ["2D", ...]}, ...] seen in a theatre's
+    sessions. label is None for an ordinary screen."""
+    found: dict[str, set[str]] = {}
+    labels: dict[str, str] = {}
+    for s in shows:
+        if s.screen:
+            name = " ".join(s.screen.upper().split())
+            found.setdefault(name, set()).add(s.format)
+            if s.screen_label:
+                labels.setdefault(name, s.screen_label)
+
+    def order(name: str):
+        num = re.search(r"\d+", name)
+        return (int(num.group()) if num else 10_000, name)
+    return [{"name": n, "label": labels.get(n), "formats": sorted(found[n])} for n in sorted(found, key=order)]
+
+
+class ListCache:
+    """Lists for the watch form: one download per key even when several people ask at once,
+    and an expired list is served at once while it refreshes in the background."""
+
+    _cache_log = logging.getLogger("cinephile.sources")
+
+    def _init_list_cache(self) -> None:
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._refreshing: set[str] = set()
+        self._tasks: set[asyncio.Task] = set()
+
+    def _lock(self, key: str) -> asyncio.Lock:
+        return self._locks.setdefault(key, asyncio.Lock())
+
+    def _refresh_later(self, key: str, load) -> None:
+        """Refresh an expired list in the background; the caller gets the cached copy now."""
+        if key in self._refreshing:
+            return
+        self._refreshing.add(key)
+
+        async def run():
+            try:
+                async with self._lock(key):
+                    await load()
+            except Exception as e:  # noqa: BLE001 - the stale copy stays in use
+                self._cache_log.info("background refresh of %s failed: %s", key, e)
+            finally:
+                self._refreshing.discard(key)
+
+        task = asyncio.get_running_loop().create_task(run())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)

@@ -5,7 +5,8 @@ from sqlmodel import Session, col, select
 from ..auth import current_user
 from ..db import get_session
 from ..models import Snapshot, User, Watch
-from ..schemas import FILTER_FIELDS, WatchCreate, WatchUpdate, district_problem
+from ..schemas import FILTER_FIELDS, WatchCreate, WatchUpdate, is_strict_watch, strict_watch_problem
+from ..sources import label as source_label
 from ..scheduler import date_passed, interval_for, poller, watch_completed, watch_expired
 from ..sources import adapters
 
@@ -26,6 +27,8 @@ def _out(w: Watch) -> dict:
     d["interval_seconds"] = interval_for(w)
     d["completed"] = watch_completed(w)
     d["expired"] = watch_expired(w)
+    # Strict watches show two answers only: Tickets Opened / Tickets Not Yet Released.
+    d["strict"] = is_strict_watch(w.source, w.movie_id, w.venue_ids, w.date_from, w.date_to, w.formats)
     return d
 
 
@@ -65,7 +68,8 @@ def update_watch(watch_id: int, body: WatchUpdate, s: Session = Depends(get_sess
                  user: User = Depends(current_user)):
     w = _owned(s, watch_id, user)
     changes = body.model_dump(exclude_unset=True)
-    if w.source == "district":
+    strict = is_strict_watch(w.source, w.movie_id, w.venue_ids, w.date_from, w.date_to, w.formats)
+    if strict:
         changes.pop("formats", None)
         if "date_from" in changes and "date_to" not in changes:
             changes["date_to"] = changes["date_from"]
@@ -76,9 +80,9 @@ def update_watch(watch_id: int, body: WatchUpdate, s: Session = Depends(get_sess
         raise HTTPException(422, "date_to is before date_from")
     if w.active and date_passed(w):
         raise HTTPException(422, "This date has passed. Choose a later date to watch again.")
-    if w.source == "district" and changes.get("active", True) is not False:
-        problem = district_problem(w.movie_id, list(w.venue_ids or []), w.date_from, w.date_to,
-                                   w.language, list(w.screens or []))
+    if strict and changes.get("active", True) is not False:
+        problem = strict_watch_problem(w.movie_id, list(w.venue_ids or []), w.date_from, w.date_to,
+                                       w.language, list(w.screens or []), site=source_label(w.source))
         if problem:
             raise HTTPException(422, problem)
     if rebaseline:
