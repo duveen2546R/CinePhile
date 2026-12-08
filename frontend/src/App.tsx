@@ -145,6 +145,24 @@ function Home({
     return () => clearInterval(t);
   }, []);
 
+  // Coming back to the page (another tab, phone screen off, the installed app reopened):
+  // the times shown are from when it was last open, so load the current ones at once.
+  const refreshNow = useCallback(() => {
+    api.watches().then(setWatches).catch(() => {});
+    api.seatWatches().then(setSeatWatches).catch(() => {});
+    loadFeed();
+  }, [loadFeed]);
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === "visible" && refreshNow();
+    const onShow = (e: PageTransitionEvent) => e.persisted && refreshNow(); // restored from the back/forward cache
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, [refreshNow]);
+
   const connected = useEventStream({
     show_event: (e) => {
       setEvents((prev) => (prev.some((x) => x.id === e.id) ? prev : [e, ...prev]));
@@ -170,6 +188,13 @@ function Home({
       if (w.alerted_rows.length || w.released_rows?.length) loadFeed(); // releases show up in Openings too
     },
   });
+  // Live updates reconnected after a drop (the server restarted or woke up): catch up on
+  // whatever changed while they were off.
+  const wasConnected = useRef(false);
+  useEffect(() => {
+    if (connected && wasConnected.current === false && watches.length) refreshNow();
+    wasConnected.current = connected;
+  }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = (v: View) => {
     if (v !== view) history.pushState(null, "", `#${v}`);

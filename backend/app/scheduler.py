@@ -216,6 +216,10 @@ class Poller:
         self._source_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._watch_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._watch_job: dict[int, str] = {}  # watch id -> its subject's job id
+        # Shown on /api/health: a recent started_at after a quiet spell means the host slept.
+        self.started_at = now_ist()
+        self.last_keepalive: dict | None = None  # {"at", "ok", "status"/"error"}
+        self.last_check_at = None  # last successful fetch from any ticketing site
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -253,10 +257,14 @@ class Poller:
             async with httpx.AsyncClient(timeout=20, follow_redirects=True,
                                          headers={"User-Agent": "Cinephile keep-alive"}) as c:
                 r = await c.get(url)
+            self.last_keepalive = {"at": now_ist().isoformat(timespec="seconds"), "ok": r.status_code == 200,
+                                   "status": r.status_code}
             if r.status_code != 200:
                 log.warning("keep-alive ping to %s returned HTTP %s", url, r.status_code)
             return r.status_code == 200
         except httpx.HTTPError as e:
+            self.last_keepalive = {"at": now_ist().isoformat(timespec="seconds"), "ok": False,
+                                   "error": e.__class__.__name__}
             log.warning("keep-alive ping to %s failed: %s", url, e)
             return False
 
@@ -432,6 +440,7 @@ class Poller:
 
         # Once per fetch, however many people are watching.
         self._record_success(source)
+        self.last_check_at = now_ist()
         # Every screen this check saw goes to the database (new screens, new formats, labels).
         with Session(db.engine) as s:
             if snap.venue_screens:

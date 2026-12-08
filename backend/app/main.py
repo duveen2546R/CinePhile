@@ -38,7 +38,16 @@ for r in (auth.router, watches.router, events.router, sources.router, seats.rout
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "scheduler_running": poller.scheduler.running}
+    """Also says when this server started: after a quiet spell, a fresh started_at means the
+    host (e.g. a free Render instance) had gone to sleep and checks had stopped meanwhile."""
+    from .timeutil import now_ist
+    up = int((now_ist() - poller.started_at).total_seconds())
+    return {"ok": True, "scheduler_running": poller.scheduler.running,
+            "started_at": poller.started_at.isoformat(timespec="seconds"),
+            "up_minutes": up // 60,
+            "last_check_at": poller.last_check_at.isoformat(timespec="seconds") if poller.last_check_at else None,
+            "keepalive_url": settings.keepalive_target or None,
+            "last_keepalive": poller.last_keepalive}
 
 
 # Serve the built React app (npm run build) from the same process, if present.

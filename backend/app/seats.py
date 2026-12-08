@@ -377,11 +377,20 @@ class SeatChecker:
         if adapter is None or not hasattr(adapter, "cinema_sessions"):
             return
         budget = self.budget_for(subj.source)
+        # The site's pause is shared with the ticket checks: while it's refusing requests, seat
+        # checks wait too, and their failures and successes count towards the same pause.
+        from .scheduler import poller
+        until = poller._backing_off(subj.source)
+        if until:
+            self._mark(subj, error=f"{adapter.label} is refusing requests for now. Checks resume at {until:%H:%M}.")
+            return
         try:
             shows = await adapter.cinema_sessions(subj.venue_id, subj.show_date, city=subj.city_code or None)
         except SourceError as e:
+            await poller._record_failure(subj.source, e)
             self._mark(subj, error=f"Couldn't reach {adapter.label}: {e}")
             return
+        poller._record_success(subj.source)
         from .theatres import record_from_shows
         with Session(db.engine) as s:  # the theatre's screens that day, for the watch form
             record_from_shows(s, subj.source, shows)

@@ -83,6 +83,10 @@ class FakeDistrict:
                            areas=(SeatArea("EL", "ELITE", self.free, 449, 183.8),))
 
     async def cinema_sessions(self, venue, day, city=None):
+        self.page_reads = getattr(self, "page_reads", 0) + 1
+        if getattr(self, "page_refused", False):
+            from app.sources.base import SourceError
+            raise SourceError("District refused the request (HTTP 403)", status_code=403, blocked=True)
         return [] if self.gone else [self.show(), self.show("42237", content="999")]
 
     async def seat_map(self, show):
@@ -403,5 +407,38 @@ def test_checks_of_the_same_show_never_overlap(district, sender):
         asyncio.run(both())
         with Session(db.engine) as s:
             assert len(s.exec(select(SeatSnapshot)).all()) == 1
+    finally:
+        c.__exit__(None, None, None)
+
+
+def test_seat_checks_wait_while_the_site_refuses_requests(district, sender):
+    """A refusal during a seat check pauses the whole site (ticket checks too), and while it is
+    paused no seat check reads the theatre page."""
+    from app.models import SourceHealth
+    c = _client()
+    try:
+        assert c.post("/api/seat-watches", json=_body(district)).status_code == 201
+        checker = SeatChecker()
+        district.page_refused = True
+        asyncio.run(checker.run())                     # refused: the site is paused
+        reads = district.page_reads
+        with Session(db.engine) as s:
+            h = s.get(SourceHealth, "district")
+            assert h.backoff_until and h.backoff_until > now_ist() and h.degraded
+            assert "refused" in s.exec(select(SeatWatch)).one().last_error
+        asyncio.run(checker.run())                     # still paused: no request at all
+        assert district.page_reads == reads
+        with Session(db.engine) as s:
+            assert "refusing requests for now" in s.exec(select(SeatWatch)).one().last_error
+            h = s.get(SourceHealth, "district")        # the pause ends
+            h.backoff_until = now_ist() - timedelta(seconds=1)
+            s.add(h)
+            s.commit()
+        district.page_refused = False
+        asyncio.run(checker.run())                     # reads again, and clears the site's error
+        assert district.page_reads == reads + 1
+        with Session(db.engine) as s:
+            h = s.get(SourceHealth, "district")
+            assert h.backoff_until is None and not h.degraded
     finally:
         c.__exit__(None, None, None)
