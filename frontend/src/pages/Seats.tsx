@@ -168,7 +168,7 @@ function Upgrade({ onUser }: { onUser: (u: User) => void }) {
         up, with the row letters.
       </p>
       <ul className="premium-points">
-        <li>Follow up to 3 shows at a time</li>
+        <li>Follow up to 2 shows at a time</li>
         <li>An email the moment a held-back row opens, naming the rows</li>
         <li>A link straight to the show's seat page on District or BookMyShow</li>
         <li>Other movies the moment they open at the theatres and dates you watch</li>
@@ -189,7 +189,19 @@ function Upgrade({ onUser }: { onUser: (u: User) => void }) {
 }
 
 /** Movie, date, theatre, then one exact show: every part fixed, nothing left to guess. */
-export function SeatForm({ sources: allSources = [], onCreated }: { sources?: Source[]; onCreated: (w: SeatWatch) => void }) {
+export function SeatForm({
+  sources: allSources = [],
+  onCreated,
+  limit = null,
+  following = 0,
+}: {
+  sources?: Source[];
+  onCreated: (w: SeatWatch) => void;
+  /** Shows this account may follow at once (null = no limit), and how many it follows now. */
+  limit?: number | null;
+  following?: number;
+}) {
+  const atLimit = limit != null && following >= limit;
   // Sites whose seat maps we can read (District, BookMyShow).
   const sources = useMemo(() => allSources.filter((s) => can(s, "seat_alerts")), [allSources]);
   const [source, setSource] = useState("district");
@@ -272,6 +284,12 @@ export function SeatForm({ sources: allSources = [], onCreated }: { sources?: So
 
   return (
     <form className="add-form" onSubmit={submit}>
+      {atLimit && (
+        <p className="error" role="alert">
+          You can follow up to {limit} shows for seat alerts at a time, and you already follow {following}. Stop one of
+          them to follow another.
+        </p>
+      )}
       <p className="hint source-note">
         Pick one exact show. Its movie, theatre, screen and time are all fixed, so the alert is about that show only.
       </p>
@@ -337,7 +355,7 @@ export function SeatForm({ sources: allSources = [], onCreated }: { sources?: So
         </fieldset>
       )}
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="btn-black" disabled={saving}>{saving ? "Reading the seat map…" : "Follow this show"}</button>
+      <button className="btn-black" disabled={saving || atLimit}>{saving ? "Reading the seat map…" : "Follow this show"}</button>
     </form>
   );
 }

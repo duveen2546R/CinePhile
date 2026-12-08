@@ -185,6 +185,8 @@ def get_settings(user: User = Depends(current_user)):
         "poll_min_seconds": settings.poll_min_seconds,
         "source_min_interval_seconds": settings.source_min_interval_seconds,
         "scheduler_enabled": settings.scheduler_enabled,
+        "watch_limit": settings.watch_limit_for(user.email),  # null = no limit
+        "seat_watch_limit": settings.seat_limit_for(user.email),
     }
 
 

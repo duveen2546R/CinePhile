@@ -102,6 +102,14 @@ def list_seat_watches(s: Session = Depends(get_session), user: User = Depends(cu
 async def create_seat_watch(body: SeatWatchCreate, s: Session = Depends(get_session),
                             user: User = Depends(premium_user)):
     site = _seat_site(body.source)
+    # Before asking the ticketing site anything: already following it, or at the limit?
+    mine = s.exec(select(SeatWatch).where(SeatWatch.user_id == user.id, SeatWatch.active == True)).all()  # noqa: E712
+    if any(w.venue_id == body.venue_id and w.session_id == body.session_id for w in mine):
+        raise HTTPException(409, "You're already following this show.")
+    limit = settings.seat_limit_for(user.email)
+    if limit is not None and len(mine) >= limit:
+        raise HTTPException(409, f"You can follow up to {limit} shows for seat alerts at a time, and you already "
+                                 f"follow {len(mine)}. Stop one of them to follow another.")
     content = await _movie_key(site, body.city_code, body.movie_id)
     try:
         shows = await site.cinema_sessions(body.venue_id, body.day, city=body.city_code)
@@ -113,12 +121,6 @@ async def create_seat_watch(body: SeatWatchCreate, s: Session = Depends(get_sess
         raise HTTPException(422, f"This show isn't on {site.label} any more. Pick the show again.")
     if show.show_datetime <= now_ist():
         raise HTTPException(422, "This show has already started.")
-    mine = s.exec(select(SeatWatch).where(SeatWatch.user_id == user.id, SeatWatch.active == True)).all()  # noqa: E712
-    if any(w.venue_id == body.venue_id and w.session_id == body.session_id for w in mine):
-        raise HTTPException(409, "You're already following this show.")
-    if len(mine) >= settings.seat_watches_per_user:
-        raise HTTPException(409, f"You can follow up to {settings.seat_watches_per_user} shows at a time. "
-                                 "Stop one to add another.")
     known = {a.code.upper() for a in show.areas} | {a.label.upper() for a in show.areas}
     classes = [c for c in dict.fromkeys(x.strip() for x in body.seat_classes) if c]
     if any(c.upper() not in known for c in classes):

@@ -34,6 +34,13 @@ def reset_login_brake():
     yield
 
 
+@pytest.fixture(autouse=True)
+def no_watch_limit(monkeypatch):
+    """Tests add many watches per account; test_watch_limit.py switches the limit back on."""
+    from app.config import settings
+    monkeypatch.setattr(settings, "watches_per_user", 1000)
+
+
 # Set TEST_DATABASE_URL to a throwaway Postgres database to run the whole suite
 # against the real Supabase schema (supabase/migrations). It drops Cinephile's tables
 # there, so never point it at your real Supabase project.

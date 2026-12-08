@@ -61,7 +61,20 @@ class Settings(BaseSettings):
     seat_map_min_interval_seconds: int = 300   # per show
     seat_map_daily_cap_per_show: int = 20
     seat_map_hourly_cap: int = 60          # across the whole site
-    seat_watches_per_user: int = 3
+    seat_watches_per_user: int = 2  # seat alerts at once; WATCH_LIMIT_EXEMPT_EMAILS have no limit
+    # Ticket watches running at once per account. Accounts listed in WATCH_LIMIT_EXEMPT_EMAILS
+    # (comma-separated; kept out of the code because the repository is public) have no limit.
+    watches_per_user: int = 2
+    watch_limit_exempt_emails: str = ""
+
+    def watch_limit_for(self, email: str | None) -> int | None:
+        """How many watches this account may run at once; None = no limit."""
+        exempt = {e.strip().lower() for e in self.watch_limit_exempt_emails.split(",") if e.strip()}
+        return None if (email or "").strip().lower() in exempt else self.watches_per_user
+
+    def seat_limit_for(self, email: str | None) -> int | None:
+        """How many shows this account may follow for seat alerts at once; None = no limit."""
+        return None if self.watch_limit_for(email) is None else self.seat_watches_per_user
     # BookMyShow's seat map is a plain read (no checkout session) and is the only place its
     # seat counts come from, so it is read on a timer: once a minute per followed show.
     bms_seat_map_min_interval_seconds: int = 60

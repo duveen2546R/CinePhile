@@ -13,6 +13,20 @@ from ..sources import adapters
 router = APIRouter(prefix="/watches", tags=["watches"])
 
 
+def _check_watch_limit(s: Session, user: User, starting: Watch | None = None) -> None:
+    """Refuse a new (or restarted) watch beyond the account's limit, saying why."""
+    from ..config import settings
+    limit = settings.watch_limit_for(user.email)
+    if limit is None:
+        return
+    running = s.exec(select(Watch.id).where(Watch.user_id == user.id, Watch.active == True)).all()  # noqa: E712
+    if starting is not None and starting.id in running:
+        return  # already running: changing it doesn't add one
+    if len(running) >= limit:
+        raise HTTPException(409, f"You can watch up to {limit} movies at a time, and you already have {len(running)}. "
+                                 "Stop or delete one of your watches to add another.")
+
+
 def _owned(s: Session, watch_id: int, user: User) -> Watch:
     w = s.get(Watch, watch_id)
     if not w or w.user_id != user.id:
@@ -43,6 +57,7 @@ def create_watch(body: WatchCreate, s: Session = Depends(get_session),
                  user: User = Depends(current_user)):
     if body.source not in adapters():
         raise HTTPException(400, f"unknown source {body.source!r}")
+    _check_watch_limit(s, user)
     w = Watch(**body.model_dump(), user_id=user.id)
     w.formats = [f.strip() for f in w.formats if f.strip()]
     s.add(w)
@@ -74,6 +89,10 @@ def update_watch(watch_id: int, body: WatchUpdate, s: Session = Depends(get_sess
         if "date_from" in changes and "date_to" not in changes:
             changes["date_to"] = changes["date_from"]
     rebaseline = any(k in FILTER_FIELDS and getattr(w, k) != v for k, v in changes.items())
+    # Resuming a paused or finished watch (or changing its filters, which restarts it) counts
+    # towards the limit like a new one.
+    if not w.active and (changes.get("active") is True or (rebaseline and "active" not in changes)):
+        _check_watch_limit(s, user, starting=w)
     for k, v in changes.items():
         setattr(w, k, v)
     if w.date_from and w.date_to and w.date_to < w.date_from:

@@ -312,8 +312,12 @@ export function Posters({
   );
 }
 
-export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCreated: (w: Watch) => void }>(
-  function AddWatch({ sources: allSources, onCreated }, movieRef) {
+export const AddWatch = forwardRef<
+  HTMLInputElement,
+  { sources: Source[]; onCreated: (w: Watch) => void; watchLimit?: number | null; running?: number }
+>(
+  function AddWatch({ sources: allSources, onCreated, watchLimit = null, running = 0 }, movieRef) {
+    const atLimit = watchLimit != null && running >= watchLimit;
     // The demo source is a developer tool: people only pick real ticketing sites.
     const sources = useMemo(() => allSources.filter((s) => s.name !== "fake"), [allSources]);
     const [source, setSource] = useState(sources[0]?.name ?? "district");
@@ -454,6 +458,12 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
 
     return (
       <form className="add-form" onSubmit={submit}>
+        {atLimit && (
+          <p className="error" role="alert">
+            You can watch up to {watchLimit} movies at a time, and you already have {running}. Stop or delete one of
+            your watches to add another.
+          </p>
+        )}
         <div className="field-row">
           {sources.length > 1 && (
             <label>
@@ -631,7 +641,7 @@ export const AddWatch = forwardRef<HTMLInputElement, { sources: Source[]; onCrea
             ? "Monitoring stops once tickets open for your date at your theatre."
             : "Monitoring stops once bookings matching your choices are confirmed open."}
         </p>
-        <button className="btn-black" disabled={saving}>
+        <button className="btn-black" disabled={saving || atLimit}>
           {saving ? "Adding…" : "Start watching"}
         </button>
       </form>

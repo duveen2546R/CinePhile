@@ -232,6 +232,10 @@ export type AppSettings = {
   poll_min_seconds: number;
   source_min_interval_seconds: number;
   scheduler_enabled: boolean;
+  /** Watches this account may run at once; null = no limit. */
+  watch_limit?: number | null;
+  /** Shows this account may follow for seat alerts at once; null = no limit. */
+  seat_watch_limit?: number | null;
 };
 
 export type NewWatch = {

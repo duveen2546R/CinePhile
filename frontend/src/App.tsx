@@ -464,6 +464,8 @@ function Home({
               <AddWatch
                 ref={movieInput}
                 sources={sources}
+                watchLimit={settings?.watch_limit ?? null}
+                running={watches.filter((w) => w.active).length}
                 onCreated={(w) => {
                   setWatches((prev) => [w, ...prev]);
                   setAdding(false);
@@ -485,6 +487,8 @@ function Home({
             </div>
             <SeatForm
               sources={sources}
+              limit={settings?.seat_watch_limit ?? null}
+              following={seatWatches.filter((w) => w.active).length}
               onCreated={(w) => {
                 setSeatWatches((prev) => [w, ...prev.filter((x) => x.id !== w.id)]);
                 setAddingSeat(false);

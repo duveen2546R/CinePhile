@@ -442,3 +442,22 @@ def test_seat_checks_wait_while_the_site_refuses_requests(district, sender):
             assert h.backoff_until is None and not h.degraded
     finally:
         c.__exit__(None, None, None)
+
+
+def test_two_seat_alerts_at_a_time_unless_exempt(district, monkeypatch):
+    assert settings.seat_watches_per_user == 2
+    c = _client()
+    try:
+        assert c.get("/api/settings").json()["seat_watch_limit"] == 2
+        for sid in ("42236", "50001"):
+            district.sid = sid
+            assert c.post("/api/seat-watches", json=_body(district, session_id=sid)).status_code == 201
+        district.sid = "50002"
+        r = c.post("/api/seat-watches", json=_body(district, session_id="50002"))
+        assert r.status_code == 409
+        assert "up to 2 shows for seat alerts" in r.json()["detail"] and "Stop one" in r.json()["detail"]
+        monkeypatch.setattr(settings, "watch_limit_exempt_emails", "asha@example.com")
+        assert c.get("/api/settings").json()["seat_watch_limit"] is None
+        assert c.post("/api/seat-watches", json=_body(district, session_id="50002")).status_code == 201
+    finally:
+        c.__exit__(None, None, None)
