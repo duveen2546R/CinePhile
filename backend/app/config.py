@@ -111,6 +111,10 @@ class Settings(BaseSettings):
         base = (self.keepalive_url or self.render_external_url).strip().rstrip("/")
         return f"{base}/api/health" if base and not base.endswith("/api/health") else base
 
+    # Phone alarms: urgent push notifications through ntfy (the free ntfy app, Android and
+    # iPhone). Each account subscribes to its own private topic on this server.
+    ntfy_server: str = "https://ntfy.sh"
+
     # Accounts
     app_url: str = "http://localhost:5173"  # used for links in emails
     session_days: int = 30

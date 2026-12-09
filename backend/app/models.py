@@ -266,6 +266,17 @@ class TheatreRead(SQLModel, table=True):
     read_at: NaiveDatetime = Field(default_factory=now_ist)
 
 
+class PhoneAlarm(SQLModel, table=True):
+    """An account's private ntfy topic for urgent phone alarms (see app/notify/push.py)."""
+
+    __tablename__ = "phone_alarms"
+
+    user_id: int = Field(primary_key=True, foreign_key="users.id")
+    topic: str = Field(unique=True)
+    enabled: bool = True
+    created_at: NaiveDatetime = Field(default_factory=now_ist)
+
+
 class NotificationLog(SQLModel, table=True):
     __tablename__ = "notification_logs"
 

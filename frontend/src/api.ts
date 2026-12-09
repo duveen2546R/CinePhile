@@ -224,6 +224,13 @@ export type NotificationLog = {
   error: string | null;
   sent_at: string;
 };
+/** Urgent phone alarms through the free ntfy app: the account's private topic. */
+export type PhoneAlarm = {
+  set_up: boolean; enabled: boolean; topic: string | null; server: string; link: string | null;
+  /** Phone alarms are a premium feature. */
+  premium?: boolean;
+};
+
 export type AppSettings = {
   email_configured: boolean;
   email_provider: string;
@@ -330,6 +337,11 @@ export const api = {
   settings: () => req<AppSettings>("/settings"),
   notifications: () => req<NotificationLog[]>("/notifications?limit=20"),
   feed: () => req<Feed>("/feed"),
+  phoneAlarm: () => req<PhoneAlarm>("/phone-alarm"),
+  setUpPhoneAlarm: () => req<PhoneAlarm>("/phone-alarm", { method: "POST" }),
+  phoneAlarmOff: () => req<PhoneAlarm>("/phone-alarm/off", { method: "POST" }),
+  newPhoneAlarmTopic: () => req<PhoneAlarm>("/phone-alarm/new-topic", { method: "POST" }),
+  testPhoneAlarm: () => req<{ sent: boolean }>("/phone-alarm/test", { method: "POST" }),
   premium: () => req<PremiumStatus>("/premium"),
   premiumOrder: () => req<PremiumOrder>("/premium/order", { method: "POST" }),
   verifyPremium: (b: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>

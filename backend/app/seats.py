@@ -279,6 +279,20 @@ def seat_watch_json(w: SeatWatch) -> dict:
     return {**w.model_dump(mode="json"), "map_read": bool(snap and snap.seat_rows is not None)}
 
 
+def seat_push(mail: dict):
+    """The phone alarm for a seat release: 'Rows A, B released: Dune', theatre, time."""
+    from .notify.push import Push
+    w = mail["watch"]
+    when = datetime.fromisoformat(w["show_datetime"])
+    if mail["rows"]:
+        title = f"{describe(mail['rows'])} released: {w['movie_name']}"
+    else:
+        gained = sum(int(c.get("gained") or 0) for c in mail["counts"])
+        title = f"{gained} seats just opened: {w['movie_name']}"
+    message = " · ".join(x for x in (w.get("venue_name"), w.get("screen"), f"{when:%a %d %b, %I:%M %p}") if x)
+    return Push(title=title, message=message, url=w.get("booking_url"), tags=("seat", "rotating_light"))
+
+
 # --------------------------------------------------------------------------- checker
 
 
@@ -458,7 +472,8 @@ class SeatChecker:
         # Every follower's email at the same time (capped), not one after another.
         await send_many([
             Mail("seat_release", render_seat_release(m["watch"], m["rows"], [m["to"]]) if m["rows"]
-                 else render_seat_count_release(m["watch"], m["counts"], [m["to"]]), user_id=m["user_id"])
+                 else render_seat_count_release(m["watch"], m["counts"], [m["to"]]), user_id=m["user_id"],
+                 push=seat_push(m))
             for m in emails if m["to"]])
 
     def _mark(self, subj: SeatSubject, error: Optional[str] = None) -> None:

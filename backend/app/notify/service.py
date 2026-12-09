@@ -11,6 +11,7 @@ from .. import db
 from ..models import NotificationLog
 from .bus import bus
 from .email import EmailMessage, EmailNotConfigured, get_sender
+from .push import Push, send_push
 
 
 async def send_and_log(kind: str, msg: EmailMessage, event_ids: list[int] | None = None,
@@ -42,6 +43,7 @@ class Mail:
     msg: EmailMessage
     event_ids: list[int] = field(default_factory=list)
     user_id: int | None = None
+    push: Push | None = None  # also ring the owner's phone (if they set up a phone alarm)
 
 
 async def send_many(mails: list[Mail], limit: int | None = None) -> list[NotificationLog]:
@@ -58,6 +60,14 @@ async def send_many(mails: list[Mail], limit: int | None = None) -> list[Notific
 
     async def one(m: Mail) -> NotificationLog:
         async with gate:
-            return await send_and_log(m.kind, m.msg, m.event_ids, user_id=m.user_id)
+            if m.push is not None:  # the phone alarm and the email at the same moment
+                ring = asyncio.ensure_future(send_push(m.user_id, m.push))
+            sent = await send_and_log(m.kind, m.msg, m.event_ids, user_id=m.user_id)
+            if m.push is not None:
+                try:
+                    await ring
+                except Exception:  # noqa: BLE001 - a failed alarm never affects the email
+                    pass
+            return sent
 
     return list(await asyncio.gather(*(one(m) for m in mails)))

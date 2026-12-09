@@ -117,6 +117,27 @@ def _theatre_name(s: Session, source: str, city: str, venue_id: str, snap: ShowS
     return ts.venue_name if ts and ts.venue_name else None
 
 
+def push_for_events(events: list, city_name: str | None):
+    """The phone alarm for a watch's new events: 'Tickets opened: Dune', theatre and date."""
+    from .notify.push import Push
+    from .sources import label
+    if not events:
+        return None
+    opened = [e for e in events if e.kind == "booking_opened"]
+    first = (opened or events)[0]
+    # A city-wide "tickets opened" names no theatre; a show found with it usually does.
+    venue = next((e.venue_name for e in [first, *events] if e.venue_name), None)
+    day = next((e.show_datetime for e in [first, *events] if e.show_datetime), None)
+    where = venue or city_name or first.city_code
+    when = f"{day:%a %d %b}" if day else ""
+    if opened:
+        title = f"Tickets opened: {first.movie_name}"
+    else:
+        title = f"{len(events)} new show{'s' if len(events) != 1 else ''}: {first.movie_name}"
+    message = " · ".join(x for x in (where, when, f"Book on {label(first.source)}") if x)
+    return Push(title=title, message=message, url=first.booking_url)
+
+
 def subject_key(source: str, spec: WatchSpec) -> tuple:
     """What a fetch for this watch reads. Watches with equal keys share one fetch."""
     adapter = get_adapter(source)
@@ -583,7 +604,10 @@ class Poller:
             # Sent by ShowSubject.notify together with the other followers' emails.
             result.mail = Mail("digest", render_digest(result.new_events, [owner_email], city_name,
                                                        already=result.baseline),
-                               [e.id for e in result.new_events], user_id)
+                               [e.id for e in result.new_events], user_id,
+                               # Every ticket alert rings the phone too, including tickets that
+                               # were already open when the watch was added (premium only).
+                               push=push_for_events(result.new_events, city_name))
         return result
 
     def _mark_watch(self, watch_id: int, result: PollResult) -> PollResult:

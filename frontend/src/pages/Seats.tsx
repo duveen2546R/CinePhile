@@ -171,6 +171,7 @@ function Upgrade({ onUser }: { onUser: (u: User) => void }) {
         <li>Follow up to 2 shows at a time</li>
         <li>An email the moment a held-back row opens, naming the rows</li>
         <li>A link straight to the show's seat page on District or BookMyShow</li>
+        <li>A phone alarm (free ntfy app) when tickets open or seats are released, even at midnight</li>
         <li>Other movies the moment they open at the theatres and dates you watch</li>
       </ul>
       {st?.can_pay ? (
