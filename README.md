@@ -275,12 +275,21 @@ Create a **Web Service** from the GitHub repo, with no deployment files needed:
   `COOKIE_SECURE=true` and `ENABLE_FAKE_SOURCE=false`. Never commit `.env`.
 * `backend/certs/prod-ca-2021.crt` must be committed; the Supabase connection is
   verified against it.
-* **Staying awake:** the free plan stops an instance after ~15 minutes without incoming
-  traffic, and that also stops polling and alerts. The app pings its own public
-  `RENDER_EXTERNAL_URL/api/health` every 5 minutes, which counts as incoming traffic.
-  Render sets that variable for you. This uses about 744 of the free plan's 750
-  instance hours a month, so run only this one free service, or use a paid instance,
-  which never sleeps.
+* **Staying awake (do this once):** the free plan stops an instance after ~15 minutes
+  without incoming traffic and may restart it at any time. Polling and alerts stop with
+  it. The app pings itself every 5 minutes, but that ping stops with the app and can't
+  wake it. So let Supabase request the health page from outside, every 5 minutes:
+
+  ```bash
+  make wake-job URL=https://<your-service>.onrender.com
+  ```
+
+  Use the backend service's address. If the app stops, checks resume about 6 minutes
+  later at most. `make wake-status` shows the last replies; to undo it, run
+  `cd backend && .venv/bin/python scripts/wake_job.py --remove`.
+* One free service running all month uses about 744 of the free plan's 750 instance
+  hours, so run only this one free web service. Past 750, Render suspends it until the
+  next month. A paid instance never sleeps.
 * Run `make db-schema` from your machine whenever there's a new migration.
 
 ## Running it continuously on a Mac

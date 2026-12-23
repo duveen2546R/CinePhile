@@ -1,4 +1,4 @@
-.PHONY: install backend frontend dev test build db-schema db-check
+.PHONY: install backend frontend dev test build db-schema db-check wake-job wake-status
 
 install:
 	python3 -m venv backend/.venv
@@ -29,3 +29,10 @@ db-schema:
 # Only report which tables exist in Supabase
 db-check:
 	cd backend && .venv/bin/python scripts/apply_schema.py --check
+
+# Supabase wakes the hosted app every 5 minutes: make wake-job URL=https://<your-service>.onrender.com
+wake-job:
+	cd backend && .venv/bin/python scripts/wake_job.py "$(URL)"
+
+wake-status:
+	cd backend && .venv/bin/python scripts/wake_job.py --status
