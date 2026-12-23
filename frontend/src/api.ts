@@ -278,6 +278,13 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
+/** An error answer from the backend; status tells "signed out" (401) from "not up yet" (502...). */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     credentials: "same-origin",
@@ -299,7 +306,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* not json */
     }
-    throw new Error(detail);
+    throw new ApiError(detail, res.status);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
@@ -307,7 +314,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 
 export const api = {
-  me: () => req<User>("/auth/me"),
+  me: (signal?: AbortSignal) => req<User>("/auth/me", { signal }),
   register: (name: string, email: string, password: string) =>
     req<User>("/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
   login: (email: string, password: string) =>

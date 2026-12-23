@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
+  ApiError,
   bookingsConfirmed,
   AppSettings,
   NotificationLog,
@@ -41,22 +42,85 @@ function chime() {
   }
 }
 
+// Remembers only that someone was signed in here, to choose what to show until the server answers.
+const SIGNED_IN_KEY = "cinephile_signed_in";
+function wasSignedIn(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_IN_KEY) === "1";
+  } catch {
+    return false; // storage blocked
+  }
+}
+function rememberSignedIn(on: boolean) {
+  try {
+    if (on) localStorage.setItem(SIGNED_IN_KEY, "1");
+    else localStorage.removeItem(SIGNED_IN_KEY);
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/** Shown to someone signed in until the server answers. A sleeping host takes about a minute. */
+function Waking() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 3000);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div className="page waking" role="status">
+      <Wordmark />
+      <p>{slow ? "Waking the server up. This can take about a minute." : "Loading your watches…"}</p>
+    </div>
+  );
+}
+
 export default function App() {
-  const [user, setUser] = useState<User | null | undefined>(undefined);
+  // undefined = the server hasn't said yet whether this browser is signed in
+  const [user, setUserState] = useState<User | null | undefined>(undefined);
+  const settled = useRef(false);
+  const setUser = useCallback((u: User | null) => {
+    settled.current = true;
+    rememberSignedIn(u !== null);
+    setUserState(u);
+  }, []);
   const [welcome, setWelcome] = useState(false);
   const [authRoute, setAuthRoute] = useState<AuthRoute>(() => authRouteFromHash());
 
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
-    api.me().then(setUser).catch(() => setUser(null));
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // Only a 401 means signed out. Anything else is a server still starting: ask again.
+    const ask = () => {
+      const done = () => stopped || settled.current; // e.g. they signed in meanwhile
+      if (done()) return;
+      const timeout = new AbortController();
+      const timer = setTimeout(() => timeout.abort(), 30000);
+      api
+        .me(timeout.signal)
+        .then((u) => done() || setUser(u))
+        .catch((e) => {
+          if (done()) return;
+          if (e instanceof ApiError && e.status === 401) setUser(null);
+          else retry = setTimeout(ask, 3000);
+        })
+        .finally(() => clearTimeout(timer));
+    };
+    ask();
     const onHash = () => setAuthRoute(authRouteFromHash());
     window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      window.removeEventListener("hashchange", onHash);
+    };
+  }, [setUser]);
 
-  if (user === undefined) return <div className="page loading" aria-busy="true" />;
+  if (user === undefined && wasSignedIn() && authRoute.page !== "reset") return <Waking />;
   // A reset link opens its page even in a browser that is already signed in.
-  if (user === null || authRoute.page === "reset")
+  // New and signed-out visitors get the page at once, without waiting for the server.
+  if (!user || authRoute.page === "reset")
     return (
       <AuthScreen
         route={authRoute}

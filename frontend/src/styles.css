@@ -362,7 +362,8 @@ select option { background: var(--surface); color: var(--fg); }
 @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
 @media (max-width: 520px) { .sheet { padding: 24px 16px 48px; } }
 
-.page.loading { background: var(--bg); }
+.page.waking { display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
+.page.waking p { color: var(--soft); }
 .foot { margin-top: 120px; padding: 24px 0 40px; border-top: 1px solid var(--line); display: flex;
   justify-content: space-between; font-size: 13px; color: var(--muted); }
 
